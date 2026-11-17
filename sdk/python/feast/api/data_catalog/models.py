@@ -238,8 +238,24 @@ class UnstructuredAssetResponse(AssetResponseBase):
     format: UnstructuredFormat
 
 
+class ConnectionAssetSummary(BaseModel):
+    """Compact asset metadata returned by connection lookup."""
+
+    uuid: UUID
+    name: str
+    description: str | None = None
+    owner: str
+    asset_type: Literal["table", "volume"]
+    format: str
+    collection: str
+
+
 class AssetListResponse(BaseModel):
     assets: list[StructuredAssetResponse]
+
+
+class ListConnectionAssetsResponse(BaseModel):
+    assets: list[ConnectionAssetSummary]
 
 
 class ListVolumesResponse(BaseModel):
