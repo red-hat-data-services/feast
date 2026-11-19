@@ -65,44 +65,43 @@ func checkIfFeatureStoreCustomResourceConditionsInReady(featureStoreName, namesp
 	return nil
 }
 
-// dumpDeploymentDebugInfo prints pod status, events, and container logs to help
-// diagnose why a Feast deployment never became Available in CI.
-func dumpDeploymentDebugInfo(namespace, deploymentName string) {
-	fmt.Printf("\n===== DEBUG: deployment %s/%s not Available =====\n", namespace, deploymentName)
+// dumpDeploymentDiagnostics prints what the cluster knows about a deployment
+// that failed to become available.
+//
+// This has to run inside the test, before the failure returns: every spec
+// deletes its namespaces in DeferCleanup, so anything the workflow prints
+// afterwards sees an empty cluster. That is how the remote-registry timeout
+// produced a debug dump containing no Feast pods and no operator logs.
+func dumpDeploymentDiagnostics(namespace string, deploymentName string) {
+	fmt.Printf("\n=== diagnostics: deployment %s/%s ===\n", namespace, deploymentName)
 
-	runDebugCmd := func(title string, args ...string) {
-		fmt.Printf("--- %s ---\n", title)
+	runKubectl := func(args ...string) {
 		cmd := exec.Command("kubectl", args...)
 		out, err := cmd.CombinedOutput()
+		fmt.Printf("\n--- kubectl %s\n%s", strings.Join(args, " "), out)
 		if err != nil {
-			fmt.Printf("(kubectl %s failed: %v)\n%s\n", strings.Join(args, " "), err, string(out))
-			return
+			fmt.Printf("(command failed: %v)\n", err)
 		}
-		fmt.Printf("%s\n", string(out))
 	}
 
-	runDebugCmd("get deployment", "get", "deployment", deploymentName, "-n", namespace, "-o", "yaml")
-	runDebugCmd("describe deployment", "describe", "deployment", deploymentName, "-n", namespace)
-	runDebugCmd("get pods (namespace)", "get", "pods", "-n", namespace, "-o", "wide")
-	runDebugCmd("featurestores", "get", FeatureStoreResourceName, "-n", namespace, "-o", "yaml")
-	runDebugCmd("events", "get", "events", "-n", namespace, "--sort-by=.lastTimestamp")
+	runKubectl("get", "deployment", deploymentName, "-n", namespace, "-o", "yaml")
+	runKubectl("get", "pods", "-n", namespace, "-o", "wide")
 
-	podsCmd := exec.Command("kubectl", "get", "pods", "-n", namespace, "-o", "jsonpath={.items[*].metadata.name}")
-	podsOut, err := podsCmd.CombinedOutput()
-	if err != nil {
-		fmt.Printf("(failed to list pod names: %v)\n%s\n", err, string(podsOut))
-		fmt.Printf("===== END DEBUG: %s/%s =====\n\n", namespace, deploymentName)
-		return
-	}
-	for _, podName := range strings.Fields(string(podsOut)) {
-		if deploymentName != "" && !strings.HasPrefix(podName, deploymentName) {
+	podsCmd := exec.Command("kubectl", "get", "pods", "-n", namespace, "-o", "name")
+	podList, _ := podsCmd.Output()
+	for _, line := range strings.Split(strings.TrimSpace(string(podList)), "\n") {
+		pod := strings.TrimPrefix(strings.TrimSpace(line), "pod/")
+		if pod == "" {
 			continue
 		}
-		runDebugCmd("describe pod "+podName, "describe", "pod", podName, "-n", namespace)
-		runDebugCmd("logs "+podName+" (current)", "logs", podName, "-n", namespace, "--all-containers=true", "--tail=200")
-		runDebugCmd("logs "+podName+" (previous)", "logs", podName, "-n", namespace, "--all-containers=true", "--previous", "--tail=200")
+		runKubectl("describe", "pod", pod, "-n", namespace)
+		runKubectl("logs", pod, "-n", namespace, "--all-containers", "--tail=100")
 	}
-	fmt.Printf("===== END DEBUG: %s/%s =====\n\n", namespace, deploymentName)
+
+	runKubectl("get", "networkpolicies", "-n", namespace, "-o", "yaml")
+	runKubectl("get", "events", "-n", namespace, "--sort-by=.lastTimestamp")
+	runKubectl("logs", "-n", FeastControllerNamespace,
+		"deploy/"+ControllerDeploymentName, "--tail=200")
 }
 
 // CheckIfDeploymentExistsAndAvailable - validates if a deployment exists and also in the availability state as True.
@@ -117,7 +116,6 @@ func CheckIfDeploymentExistsAndAvailable(namespace string, deploymentName string
 	for {
 		select {
 		case <-timeoutChan:
-			dumpDeploymentDebugInfo(namespace, deploymentName)
 			return fmt.Errorf("timed out waiting for deployment %s to become available", deploymentName)
 		case <-ticker.C:
 			// Run kubectl command
@@ -349,6 +347,8 @@ func validateTheFeatureStoreCustomResource(namespace string, featureStoreName st
 		By(fmt.Sprintf("validate the feast deployment: %s is up and in availability state.", deploymentName))
 		err = CheckIfDeploymentExistsAndAvailable(namespace, deploymentName, timeout)
 		if err != nil {
+			// Capture pod state, logs and events while the namespace still exists.
+			dumpDeploymentDiagnostics(namespace, deploymentName)
 			if reconcileErr := checkFeatureStoreReconcileError(namespace, featureStoreName); reconcileErr != nil {
 				Fail(fmt.Sprintf(
 					"Deployment %s not available due to FeatureStore reconciliation error: %v",
