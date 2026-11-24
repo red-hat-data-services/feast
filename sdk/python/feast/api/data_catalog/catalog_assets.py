@@ -65,9 +65,11 @@ from feast.saved_dataset import SavedDataset, SavedDatasetColumn
 
 _PLACEHOLDER_FEATURES = ["fv:feature"]
 _PLACEHOLDER_JOIN_KEYS = ["entity_id"]
+DISPLAY_NAME_TAG = "_display_name"
 
 RESERVED_TAGS = {
     CATALOG_MANAGED_TAG,
+    DISPLAY_NAME_TAG,
     "asset_type",
     "format",
     "volume_type",
@@ -268,6 +270,7 @@ def insert_catalog_dataset(
     *,
     rhai_ns: str,
     collection: str,
+    resource_name: str,
     display_name: str,
     location: str,
     tags: dict[str, str],
@@ -285,18 +288,19 @@ def insert_catalog_dataset(
     decides whether to write.
     """
     ensure_catalog_project(registry)
-    name = scoped_name(rhai_ns, collection, display_name)
+    name = scoped_name(rhai_ns, collection, resource_name)
     try:
         registry.get_saved_dataset(name, CATALOG_PROJECT, allow_cache=False)
     except SavedDatasetNotFound:
         pass
     else:
         raise AlreadyExistsException(
-            f"Asset already exists: {collection}.{display_name}"
+            f"Asset already exists: {collection}.{resource_name}"
         )
     stamped = {
         **tags,
         CATALOG_MANAGED_TAG: CATALOG_MANAGED_VALUE,
+        DISPLAY_NAME_TAG: display_name,
         "uuid": str(uuid.uuid4()),
     }
     dataset = SavedDataset(
@@ -320,7 +324,7 @@ def insert_catalog_dataset(
             raise NoSuchNamespaceException(f"Namespace does not exist: {collection}")
         if _saved_dataset_name_exists(registry, conn, name):
             raise AlreadyExistsException(
-                f"Asset already exists: {collection}.{display_name}"
+                f"Asset already exists: {collection}.{resource_name}"
             )
         _commit_saved_dataset_write(registry, conn, dataset, mode="insert")
 
@@ -334,9 +338,9 @@ def insert_catalog_dataset(
 
 
 def get_catalog_dataset(
-    registry: BaseRegistry, rhai_ns: str, collection: str, display_name: str
+    registry: BaseRegistry, rhai_ns: str, collection: str, resource_name: str
 ) -> SavedDataset | None:
-    name = scoped_name(rhai_ns, collection, display_name)
+    name = scoped_name(rhai_ns, collection, resource_name)
     try:
         dataset = registry.get_saved_dataset(name, CATALOG_PROJECT, allow_cache=False)
     except SavedDatasetNotFound:
@@ -419,9 +423,9 @@ def replace_catalog_dataset(
 
 
 def delete_catalog_dataset(
-    registry: BaseRegistry, rhai_ns: str, collection: str, display_name: str
+    registry: BaseRegistry, rhai_ns: str, collection: str, resource_name: str
 ) -> bool:
-    dataset = get_catalog_dataset(registry, rhai_ns, collection, display_name)
+    dataset = get_catalog_dataset(registry, rhai_ns, collection, resource_name)
     if dataset is None:
         return False
     registry.delete_saved_dataset(dataset.name, CATALOG_PROJECT)
@@ -461,6 +465,7 @@ def unstructured_format_from_tags(tags: dict[str, str]) -> UnstructuredFormat:
 
 class _AssetResponseFields(TypedDict):
     name: str
+    display_name: str
     uuid: str
     storage_location: str | None
     columns: list[SchemaField] | None
@@ -509,6 +514,7 @@ def _asset_response_fields(
         raise ServiceFailureException("asset missing timestamps")
     return _AssetResponseFields(
         name=unscoped_name(dataset.name),
+        display_name=tags.get(DISPLAY_NAME_TAG) or unscoped_name(dataset.name),
         uuid=asset_uuid,
         storage_location=storage_uri(dataset) or None,
         columns=columns,

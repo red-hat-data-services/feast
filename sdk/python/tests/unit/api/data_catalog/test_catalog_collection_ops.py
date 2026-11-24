@@ -166,6 +166,7 @@ def _insert_asset(registry, collection: str, display_name: str) -> None:
         registry,
         rhai_ns=NS,
         collection=collection,
+        resource_name=display_name,
         display_name=display_name,
         location="file:///tmp/dataset.parquet",
         tags={
@@ -707,7 +708,7 @@ def test_stale_patch_does_not_recreate_old_name(engine, kind, monkeypatch):
     try:
         client = _client(registry)
         client.post(f"/v1/{NS}/namespaces", json={"namespace": [COL]})
-        display = "risk_scores"
+        display = "risk-scores"
         created = _create_asset(client, kind, COL, display)
         assert created.status_code in (200, 201), created.text
         asset_uuid = created.json()["uuid"]
