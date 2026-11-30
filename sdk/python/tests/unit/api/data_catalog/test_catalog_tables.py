@@ -388,6 +388,25 @@ def test_t16_config_advertises_read_not_writes(sqlite_registry):
     assert "DELETE /v1/{prefix}/labels/{label}" in endpoints
 
 
+def test_iceberg_write_stubs_openapi_is_501(sqlite_registry):
+    """Generated OpenAPI must not advertise 200 on Iceberg write stubs."""
+    openapi = _client(sqlite_registry).get("/openapi.json").json()
+    paths = openapi["paths"]
+    writes = (
+        paths["/v1/{project}/namespaces/{collection}/tables"]["post"],
+        paths["/v1/{project}/namespaces/{collection}/tables/{table}"]["post"],
+        paths["/v1/{project}/namespaces/{collection}/tables/{table}"]["delete"],
+        paths["/v1/{project}/tables/rename"]["post"],
+    )
+    for operation in writes:
+        assert "200" not in operation["responses"]
+        assert "204" not in operation["responses"]
+        assert "501" in operation["responses"]
+    load = paths["/v1/{project}/namespaces/{collection}/tables/{table}"]["get"]
+    assert "200" in load["responses"]
+    assert "501" not in load["responses"]
+
+
 def test_t17_create_in_default_is_501(sqlite_registry):
     _assert_501(
         _client(sqlite_registry).post(
