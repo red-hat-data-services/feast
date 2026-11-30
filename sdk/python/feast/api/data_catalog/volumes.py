@@ -23,7 +23,6 @@ from __future__ import annotations
 from fastapi import APIRouter, Header, Request, Response
 
 from feast.api.data_catalog.catalog_assets import (
-    catalog_asset_response,
     connection_ref_to_tag,
     delete_catalog_dataset,
     get_catalog_dataset,
@@ -36,6 +35,7 @@ from feast.api.data_catalog.catalog_assets import (
     owner_from_identity,
     remove_custom_properties,
     replace_catalog_dataset,
+    unstructured_catalog_response,
     validate_property_overlap,
 )
 from feast.api.data_catalog.catalog_utils import (
@@ -116,7 +116,7 @@ def get_volume_router() -> APIRouter:
         registry = _registry(request)
         _require_collection(registry, rhai_ns, col)
         volumes = [
-            catalog_asset_response(dataset, col)
+            unstructured_catalog_response(dataset, col)
             for dataset in list_catalog_datasets(
                 registry, rhai_ns, col, asset_type="volume"
             )
@@ -168,7 +168,7 @@ def get_volume_router() -> APIRouter:
             tags=tags,
             description=body.description or "",
         )
-        return catalog_asset_response(dataset, col)
+        return unstructured_catalog_response(dataset, col)
 
     @router.get(
         "/v1/{project}/namespaces/{collection}/volumes/{volume}",
@@ -183,7 +183,7 @@ def get_volume_router() -> APIRouter:
         registry = _registry(request)
         _require_collection(registry, rhai_ns, col)
         dataset = _get_volume(registry, rhai_ns, col, _display_name(volume))
-        return catalog_asset_response(dataset, col)
+        return unstructured_catalog_response(dataset, col)
 
     @router.head(
         "/v1/{project}/namespaces/{collection}/volumes/{volume}",
@@ -253,7 +253,7 @@ def get_volume_router() -> APIRouter:
         tags["asset_type"] = "volume"
         dataset.tags = tags
         updated = replace_catalog_dataset(registry, dataset)
-        return catalog_asset_response(updated, col)
+        return unstructured_catalog_response(updated, col)
 
     @router.delete(
         "/v1/{project}/namespaces/{collection}/volumes/{volume}",
