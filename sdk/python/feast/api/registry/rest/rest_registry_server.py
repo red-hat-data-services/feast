@@ -336,6 +336,13 @@ class RestRegistryServer:
                 "bearerFormat": "JWT",
             }
             schema.setdefault("security", []).append({"BearerAuth": []})
+            connection_assets_operation = (
+                schema.get("paths", {})
+                .get("/v1/{project}/connections/{source}/{connection_id}/assets", {})
+                .get("get")
+            )
+            if connection_assets_operation is not None:
+                connection_assets_operation.get("responses", {}).pop("422", None)
             self.app.openapi_schema = schema
             return self.app.openapi_schema
 

@@ -146,8 +146,19 @@ def test_connection_ref_openapi_schema(sql_repo_config, monkeypatch):
     parameters = {
         parameter["name"]: parameter for parameter in connection_assets["parameters"]
     }
-    assert parameters["source"]["schema"]["const"] == "dch"
+    source_schema = parameters["source"]["schema"]
+    if "$ref" in source_schema:
+        source_schema = schemas[source_schema["$ref"].rsplit("/", 1)[-1]]
+    assert source_schema["enum"] == ["dch"]
+    assert "const" not in source_schema
     assert parameters["connection_id"]["schema"]["format"] == "uuid"
+    responses = connection_assets["responses"]
+    assert set(responses) == {"200", "400", "401", "403"}
+    for status_code in ("400", "401", "403"):
+        assert (
+            responses[status_code]["content"]["application/json"]["schema"]["$ref"]
+            == "#/components/schemas/ErrorResponse"
+        )
     assert "Catalog stores" not in schemas["DchConnectionRef"]["description"]
     assert "Catalog stores" not in schemas["RhaiConnectionRef"]["description"]
     assert dch["type"]["const"] == "dch"
