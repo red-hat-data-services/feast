@@ -229,12 +229,12 @@ class AssetResponseBase(BaseModel):
 
 
 class StructuredAssetResponse(AssetResponseBase):
-    asset_type: Literal["table"] = "table"
+    asset_type: Literal["table"]
     format: StructuredFormat
 
 
 class UnstructuredAssetResponse(AssetResponseBase):
-    asset_type: Literal["volume"] = "volume"
+    asset_type: Literal["volume"]
     format: UnstructuredFormat
 
 

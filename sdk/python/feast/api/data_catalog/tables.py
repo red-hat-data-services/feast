@@ -44,6 +44,7 @@ from feast.api.data_catalog.errors import (
     NotImplementedException,
 )
 from feast.api.data_catalog.models import (
+    ErrorResponse,
     IcebergField,
     IcebergSchema,
     ListTablesResponse,
@@ -61,6 +62,15 @@ _TABLE_UNIMPLEMENTED = (
     "This Data Registry deployment supports list and exists only; engines must use "
     "their own object-store credentials"
 )
+
+
+def _unimplemented_response(operation: str) -> dict[int, dict[str, object]]:
+    return {
+        501: {
+            "description": f"Iceberg warehouse {operation} is not implemented",
+            "model": ErrorResponse,
+        }
+    }
 
 
 def _project_and_collection(project: str, collection: str) -> tuple[str, str]:
@@ -181,6 +191,7 @@ def get_table_router() -> APIRouter:
     @router.post(
         "/v1/{project}/namespaces/{collection}/tables",
         status_code=501,
+        responses=_unimplemented_response("create"),
     )
     def create_table(project: str, collection: str) -> Response:
         _project_and_collection(project, collection)
@@ -216,6 +227,7 @@ def get_table_router() -> APIRouter:
     @router.post(
         "/v1/{project}/namespaces/{collection}/tables/{table}",
         status_code=501,
+        responses=_unimplemented_response("update"),
     )
     def update_table(project: str, collection: str, table: str) -> Response:
         _project_and_collection(project, collection)
@@ -225,6 +237,7 @@ def get_table_router() -> APIRouter:
     @router.delete(
         "/v1/{project}/namespaces/{collection}/tables/{table}",
         status_code=501,
+        responses=_unimplemented_response("drop"),
     )
     def drop_table(project: str, collection: str, table: str) -> Response:
         _project_and_collection(project, collection)
@@ -234,6 +247,7 @@ def get_table_router() -> APIRouter:
     @router.post(
         "/v1/{project}/tables/rename",
         status_code=501,
+        responses=_unimplemented_response("rename"),
     )
     def rename_table(project: str) -> Response:
         _http_namespace(project)
