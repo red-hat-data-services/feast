@@ -23,6 +23,8 @@ Do not mount this router on RestRegistryServer here.
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Request, Response
 
 from feast.api.data_catalog.catalog_assets import epoch_ms, storage_uri
@@ -64,7 +66,7 @@ _TABLE_UNIMPLEMENTED = (
 )
 
 
-def _unimplemented_response(operation: str) -> dict[int, dict[str, object]]:
+def _unimplemented_response(operation: str) -> dict[int | str, dict[str, Any]]:
     return {
         501: {
             "description": f"Iceberg warehouse {operation} is not implemented",
