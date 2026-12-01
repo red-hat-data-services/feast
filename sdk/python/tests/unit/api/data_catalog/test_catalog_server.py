@@ -146,3 +146,17 @@ def test_connection_ref_openapi_schema(sql_repo_config, monkeypatch):
     for properties in (dch, secret):
         assert properties["name"]["readOnly"] is True
         assert properties["connectionType"]["readOnly"] is True
+
+
+def test_asset_type_required_in_generated_openapi(sql_repo_config, monkeypatch):
+    monkeypatch.setenv("DATA_REGISTRY_ENABLED", "true")
+    store = FeatureStore(config=sql_repo_config)
+    client = TestClient(RestRegistryServer(store).app, raise_server_exceptions=False)
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+
+    structured = schemas["StructuredAssetResponse"]
+    unstructured = schemas["UnstructuredAssetResponse"]
+    assert "asset_type" in structured["required"]
+    assert "asset_type" in unstructured["required"]
+    assert structured["properties"]["asset_type"].get("default") is None
+    assert unstructured["properties"]["asset_type"].get("default") is None
