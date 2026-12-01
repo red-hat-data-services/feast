@@ -1200,6 +1200,9 @@ var _ = Describe("FeatureStore Controller", func() {
 			}, deploy)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(deploy.Spec.Template.Spec.InitContainers).To(HaveLen(2))
+			for _, container := range deploy.Spec.Template.Spec.Containers {
+				Expect(container.Env).NotTo(ContainElement(HaveField("Name", services.IntraCommunicationBase64EnvVar)))
+			}
 
 			// check client config
 			cm := &corev1.ConfigMap{}
