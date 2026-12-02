@@ -23,7 +23,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 from inspect import signature
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 from pydantic import TypeAdapter
 
@@ -41,6 +41,7 @@ from feast.api.data_catalog.errors import (
     ServiceFailureException,
 )
 from feast.api.data_catalog.models import (
+    ConnectionAssetSummary,
     ConnectionRef,
     SchemaField,
     StructuredAssetResponse,
@@ -455,6 +456,58 @@ def _asset_response_fields(
         created_at=created_at or updated_at or "",
         updated_at=updated_at or created_at or "",
     )
+
+
+class _CatalogAssetCommonFields(TypedDict):
+    name: str
+    asset_type: Literal["table", "volume"]
+    uuid: uuid.UUID
+    format: str
+    collection: str
+    owner: str
+    description: str | None
+
+
+def _catalog_asset_common_fields(
+    dataset: SavedDataset, collection: str
+) -> _CatalogAssetCommonFields:
+    tags = dataset.tags or {}
+    stored_asset_type = tags.get("asset_type") or "table"
+    asset_type: Literal["table", "volume"]
+    format_value: str
+    if stored_asset_type == "volume":
+        asset_type = "volume"
+        format_value = unstructured_format_from_tags(tags)
+    elif stored_asset_type == "table":
+        asset_type = "table"
+        format_value = structured_format_from_tags(tags)
+    else:
+        raise ServiceFailureException("asset has invalid asset_type")
+    owner = (tags.get("owner") or "").strip()
+    if not owner:
+        raise BadRequestException("asset missing owner")
+    raw_asset_uuid = tags.get("uuid")
+    if not raw_asset_uuid:
+        raise ServiceFailureException("asset missing uuid")
+    try:
+        asset_uuid = uuid.UUID(raw_asset_uuid)
+    except ValueError as exc:
+        raise ServiceFailureException("asset has invalid uuid") from exc
+    return {
+        "name": unscoped_name(dataset.name),
+        "asset_type": asset_type,
+        "uuid": asset_uuid,
+        "format": format_value,
+        "collection": collection,
+        "owner": owner,
+        "description": dataset.description or None,
+    }
+
+
+def catalog_asset_summary(
+    dataset: SavedDataset, collection: str
+) -> ConnectionAssetSummary:
+    return ConnectionAssetSummary(**_catalog_asset_common_fields(dataset, collection))
 
 
 def structured_catalog_response(
