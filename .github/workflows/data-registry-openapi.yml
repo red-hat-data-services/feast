@@ -1,0 +1,55 @@
+name: Data Registry OpenAPI
+
+# Compare Feast catalog /openapi.json to the Data Registry contract yaml.
+# Pin: sdk/python/feast/api/data_catalog/contract_pin.yaml
+# Override for one run with DATA_REGISTRY_CONTRACT_REPOSITORY / _REF / _PATH.
+
+on:
+  pull_request:
+    paths:
+      - "sdk/python/feast/api/data_catalog/**"
+      - "sdk/python/feast/api/registry/rest/data_catalog_integration.py"
+      - "sdk/python/tests/unit/api/data_catalog/test_openapi_contract.py"
+      - ".github/workflows/data-registry-openapi.yml"
+  push:
+    branches: [master]
+    paths:
+      - "sdk/python/feast/api/data_catalog/**"
+      - "sdk/python/feast/api/registry/rest/data_catalog_integration.py"
+      - "sdk/python/tests/unit/api/data_catalog/test_openapi_contract.py"
+      - ".github/workflows/data-registry-openapi.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  data-registry-openapi:
+    runs-on: ubuntu-latest
+    env:
+      PYTHON: "3.11"
+      UV_NO_SYNC: "1"
+      DATA_REGISTRY_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: x64
+      - name: Install the latest version of uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: make install-python-dependencies-ci
+      - name: Compare Feast OpenAPI to Data Registry contract
+        run: |
+          export PYTHONPATH="${{ github.workspace }}/sdk/python:${PYTHONPATH}"
+          uv run --no-sync python -m feast.api.data_catalog.openapi_contract
+      - name: Minimize uv cache
+        if: always()
+        run: uv cache prune --ci

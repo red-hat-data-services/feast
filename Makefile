@@ -73,6 +73,10 @@ lint-python: ## Lint Python code
 	uv run ruff format --check sdk/python/feast/ sdk/python/tests/
 	uv run bash -c "cd sdk/python && mypy feast"
 
+test-data-registry-openapi: ## Compare Feast catalog OpenAPI to the pinned Data Registry contract
+	PYTHONPATH=$(ROOT_DIR)/sdk/python DATA_REGISTRY_ENABLED=true \
+		uv run --no-sync python -m feast.api.data_catalog.openapi_contract
+
 # New combined target
 precommit-check: format-python lint-python ## Run all precommit checks
 	@echo "✅ All precommit checks passed"

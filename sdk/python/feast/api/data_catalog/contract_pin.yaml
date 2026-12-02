@@ -1,0 +1,17 @@
+# Pin for the Data Registry OpenAPI contract check.
+#
+# Default after the contract PR is on GitHub main:
+#   repository: opendatahub-io/data-registry
+#   ref: main
+#
+# While developing a contract change, point this at the data-registry PR
+# branch (fork repo + branch name). Switch back to main after that PR merges.
+# Env overrides for one run:
+#   DATA_REGISTRY_CONTRACT_REPOSITORY
+#   DATA_REGISTRY_CONTRACT_REF
+#   DATA_REGISTRY_CONTRACT_PATH
+#   DATA_REGISTRY_CONTRACT_FILE  (local yaml; skips GitHub fetch)
+
+repository: aniketpalu/data-registry
+ref: feat/align-openapi-to-feast-runtime
+spec_path: api-contract/data-registry-api.yaml
