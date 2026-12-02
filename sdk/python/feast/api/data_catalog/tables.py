@@ -23,6 +23,8 @@ Do not mount this router on RestRegistryServer here.
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Request, Response
 
 from feast.api.data_catalog.catalog_assets import epoch_ms, storage_uri
@@ -44,6 +46,7 @@ from feast.api.data_catalog.errors import (
     NotImplementedException,
 )
 from feast.api.data_catalog.models import (
+    ErrorResponse,
     IcebergField,
     IcebergSchema,
     ListTablesResponse,
@@ -61,6 +64,15 @@ _TABLE_UNIMPLEMENTED = (
     "This Data Registry deployment supports list and exists only; engines must use "
     "their own object-store credentials"
 )
+
+
+def _unimplemented_response(operation: str) -> dict[int | str, dict[str, Any]]:
+    return {
+        501: {
+            "description": f"Iceberg warehouse {operation} is not implemented",
+            "model": ErrorResponse,
+        }
+    }
 
 
 def _project_and_collection(project: str, collection: str) -> tuple[str, str]:
@@ -178,7 +190,11 @@ def get_table_router() -> APIRouter:
             identifiers.append(TableIdentifier(namespace=[col], name=display))
         return ListTablesResponse(identifiers=identifiers)
 
-    @router.post("/v1/{project}/namespaces/{collection}/tables")
+    @router.post(
+        "/v1/{project}/namespaces/{collection}/tables",
+        status_code=501,
+        responses=_unimplemented_response("create"),
+    )
     def create_table(project: str, collection: str) -> Response:
         _project_and_collection(project, collection)
         raise NotImplementedException(_TABLE_UNIMPLEMENTED)
@@ -210,19 +226,31 @@ def get_table_router() -> APIRouter:
         _get_iceberg_table(registry, rhai_ns, col, table)
         return Response(status_code=204)
 
-    @router.post("/v1/{project}/namespaces/{collection}/tables/{table}")
+    @router.post(
+        "/v1/{project}/namespaces/{collection}/tables/{table}",
+        status_code=501,
+        responses=_unimplemented_response("update"),
+    )
     def update_table(project: str, collection: str, table: str) -> Response:
         _project_and_collection(project, collection)
         _display_name(table)
         raise NotImplementedException(_TABLE_UNIMPLEMENTED)
 
-    @router.delete("/v1/{project}/namespaces/{collection}/tables/{table}")
+    @router.delete(
+        "/v1/{project}/namespaces/{collection}/tables/{table}",
+        status_code=501,
+        responses=_unimplemented_response("drop"),
+    )
     def drop_table(project: str, collection: str, table: str) -> Response:
         _project_and_collection(project, collection)
         _display_name(table)
         raise NotImplementedException(_TABLE_UNIMPLEMENTED)
 
-    @router.post("/v1/{project}/tables/rename")
+    @router.post(
+        "/v1/{project}/tables/rename",
+        status_code=501,
+        responses=_unimplemented_response("rename"),
+    )
     def rename_table(project: str) -> Response:
         _http_namespace(project)
         raise NotImplementedException(_TABLE_UNIMPLEMENTED)
