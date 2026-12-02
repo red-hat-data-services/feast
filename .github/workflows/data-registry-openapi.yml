@@ -9,6 +9,7 @@ on:
     paths:
       - "sdk/python/feast/api/data_catalog/**"
       - "sdk/python/feast/api/registry/rest/data_catalog_integration.py"
+      - "sdk/python/feast/api/registry/rest/data_catalog_openapi_contract.py"
       - "sdk/python/tests/unit/api/data_catalog/test_openapi_contract.py"
       - ".github/workflows/data-registry-openapi.yml"
   push:
@@ -16,6 +17,7 @@ on:
     paths:
       - "sdk/python/feast/api/data_catalog/**"
       - "sdk/python/feast/api/registry/rest/data_catalog_integration.py"
+      - "sdk/python/feast/api/registry/rest/data_catalog_openapi_contract.py"
       - "sdk/python/tests/unit/api/data_catalog/test_openapi_contract.py"
       - ".github/workflows/data-registry-openapi.yml"
 
@@ -49,7 +51,7 @@ jobs:
       - name: Compare Feast OpenAPI to Data Registry contract
         run: |
           export PYTHONPATH="${{ github.workspace }}/sdk/python:${PYTHONPATH}"
-          uv run --no-sync python -m feast.api.data_catalog.openapi_contract
+          uv run --no-sync python -m feast.api.registry.rest.data_catalog_openapi_contract
       - name: Minimize uv cache
         if: always()
         run: uv cache prune --ci

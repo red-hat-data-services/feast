@@ -75,7 +75,7 @@ lint-python: ## Lint Python code
 
 test-data-registry-openapi: ## Compare Feast catalog OpenAPI to the pinned Data Registry contract
 	PYTHONPATH=$(ROOT_DIR)/sdk/python DATA_REGISTRY_ENABLED=true \
-		uv run --no-sync python -m feast.api.data_catalog.openapi_contract
+		uv run --no-sync python -m feast.api.registry.rest.data_catalog_openapi_contract
 
 # New combined target
 precommit-check: format-python lint-python ## Run all precommit checks

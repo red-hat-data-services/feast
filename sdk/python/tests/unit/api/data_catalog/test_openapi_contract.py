@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from feast.api.data_catalog.openapi_contract import (
+from feast.api.registry.rest.data_catalog_openapi_contract import (
     body_required,
     compare_catalog_openapi,
     is_catalog_path,

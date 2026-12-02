@@ -14,6 +14,10 @@
 
 """Compare Feast catalog OpenAPI to the Data Registry contract yaml.
 
+Kept out of ``feast.api.data_catalog`` so that package stays free of
+RestRegistryServer / DATA_REGISTRY_ENABLED identifiers. Pin file:
+``feast/api/data_catalog/contract_pin.yaml``.
+
 Match is the advertised catalog API (paths, methods, success/501,
 requestBody required, catalog schema names), not byte-identical documents.
 
@@ -38,6 +42,8 @@ from typing import Any
 
 import yaml  # type: ignore[import-untyped]
 
+from feast.api import data_catalog as data_catalog_pkg
+
 PIN_FILENAME = "contract_pin.yaml"
 SUCCESS_STATUSES = frozenset({"200", "201", "204", "501"})
 ERROR_STATUSES = frozenset({"400", "404", "409"})
@@ -61,7 +67,7 @@ HTTP_METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "tra
 
 
 def pin_path() -> Path:
-    return Path(__file__).resolve().parent / PIN_FILENAME
+    return Path(data_catalog_pkg.__file__).resolve().parent / PIN_FILENAME
 
 
 def load_pin(path: Path | None = None) -> dict[str, str]:
