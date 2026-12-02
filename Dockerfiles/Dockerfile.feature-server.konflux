@@ -44,9 +44,10 @@ FROM registry.access.redhat.com/ubi9/python-312-minimal:9.8@sha256:8050690d182d7
 USER 0
 
 # Runtime shared libraries required by compiled Python extensions:
-#   libicu  - pyarrow (Arrow C++ depends on ICU)
-#   libpq   - psycopg[c] (PostgreSQL C adapter)
-RUN microdnf install -y git libicu libpq python3.12-devel postgresql-devel gcc openblas-devel && microdnf clean all
+#   libicu   - pyarrow (Arrow C++ depends on ICU)
+#   libpq    - psycopg[c] (PostgreSQL C adapter)
+#   openblas - BLAS runtime for NumPy and faiss-cpu
+RUN microdnf install -y git libicu libpq openblas && microdnf clean all
 
 # Copy installed Python packages and entry-point scripts from builder
 COPY --from=builder /opt/app-root/lib /opt/app-root/lib
