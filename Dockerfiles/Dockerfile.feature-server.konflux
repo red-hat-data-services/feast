@@ -58,13 +58,14 @@ USER 0
 # libicu is intentionally NOT installed: the pyarrow wheels statically link
 # Arrow's ICU dependency (manylinux policy forbids ICU deps; verified on the
 # ppc64le IBM/RHAI-built wheels as well), so no wheel needs system ICU.
-# git is intentionally NOT installed: nothing in the feature-server runtime
-# shells out to git (the builder sets SETUPTOOLS_SCM_PRETEND_VERSION, so
-# setuptools-scm never needs the VCS metadata either).
+# git IS required in the runtime image: the feast-operator uses this image
+# for its init container, which clones the feature repo (git clone, and
+# optionally `feast apply`) at pod startup - see setInitContainer() in
+# infra/feast-operator/internal/controller/services/services.go.
 RUN if [ "$(uname -m)" = "ppc64le" ]; then \
-        microdnf install -y libpq openblas && microdnf clean all; \
+        microdnf install -y git libpq openblas && microdnf clean all; \
     else \
-        microdnf install -y libpq && microdnf clean all; \
+        microdnf install -y git libpq && microdnf clean all; \
     fi
 
 # Copy installed Python packages and entry-point scripts from builder
