@@ -127,15 +127,19 @@ func ListPermissions(ctx context.Context, registryRestURL, project, intraCommTok
 }
 
 // BuildIntraCommunicationJWT creates a JWT matching the Python SDK's
-// intra-service communication format: HS256 signed with an empty key,
-// sub=":::<token>". The registry recognises this and bypasses per-user
-// permission checks.
+// intra-service communication format: HS256 signed with the token,
+// sub=":::<token>" and preferred_username="<token>". The registry recognises
+// this and bypasses per-user permission checks.
 func BuildIntraCommunicationJWT(intraCommToken string) string {
 	b64 := base64.RawURLEncoding.EncodeToString
 	header := b64([]byte(`{"alg":"HS256","typ":"JWT"}`))
-	payload := b64([]byte(`{"sub":":::` + intraCommToken + `"}`))
+	claims, _ := json.Marshal(map[string]string{
+		"sub":                ":::" + intraCommToken,
+		"preferred_username": intraCommToken,
+	})
+	payload := b64(claims)
 	signingInput := header + "." + payload
-	mac := hmac.New(sha256.New, []byte(""))
+	mac := hmac.New(sha256.New, []byte(intraCommToken))
 	mac.Write([]byte(signingInput))
 	sig := b64(mac.Sum(nil))
 	return signingInput + "." + sig
