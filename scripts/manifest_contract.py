@@ -29,7 +29,7 @@ def load_documents(paths):
 
 
 def _containers(document):
-    """Yield (pod-spec-name, container) for every container in a workload."""
+    """Yield (pod-spec-name, container-type, container) for a workload."""
     kind = document.get("kind")
     if kind not in {"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"}:
         return
@@ -38,14 +38,16 @@ def _containers(document):
         spec = (spec.get("jobTemplate") or {}).get("spec") or {}
     template = spec.get("template") or {}
     pod_spec = template.get("spec") or {}
-    for container in pod_spec.get("containers") or []:
-        yield document.get("metadata", {}).get("name", "?"), container
+    name = document.get("metadata", {}).get("name", "?")
+    for container_type in ("initContainers", "containers", "ephemeralContainers"):
+        for container in pod_spec.get(container_type) or []:
+            yield name, container_type, container
 
 
 def check_duplicate_env(paths):
     failures = []
     for path, document in load_documents(paths):
-        for name, container in _containers(document):
+        for name, container_type, container in _containers(document):
             seen = {}
             for entry in container.get("env") or []:
                 key = entry.get("name")
@@ -53,8 +55,9 @@ def check_duplicate_env(paths):
                     continue
                 if key in seen:
                     failures.append(
-                        f"{path}: {document.get('kind')}/{name} container "
-                        f"{container.get('name')} declares env var {key} more than once"
+                        f"{path}: {document.get('kind')}/{name} "
+                        f"{container_type} container {container.get('name')} "
+                        f"declares env var {key} more than once"
                     )
                 seen[key] = True
     return failures
@@ -70,7 +73,9 @@ def manager_flags(paths):
             document.get("metadata", {}).get("name", "")
         ):
             continue
-        for _, container in _containers(document):
+        for _, container_type, container in _containers(document):
+            if container_type != "containers" or container.get("name") != "manager":
+                continue
             argv = list(container.get("command") or []) + list(
                 container.get("args") or []
             )

@@ -45,6 +45,7 @@ FEATURE_SERVER_PORT="${FEATURE_SERVER_PORT:-16566}"
 KUBECONFORM_BIN="${KUBECONFORM_BIN:-kubeconform}"
 KUBERNETES_VERSION="${KUBERNETES_VERSION:-1.31.0}"
 MANIFEST_CONTRACT="${MANIFEST_CONTRACT:-scripts/manifest_contract.py}"
+DOCKERFILE_COPY_SOURCES="${DOCKERFILE_COPY_SOURCES:-scripts/dockerfile_copy_sources.py}"
 OPERATOR_NAMESPACE="${OPERATOR_NAMESPACE:-feast-operator-system}"
 OPERATOR_DEPLOYMENT="${OPERATOR_DEPLOYMENT:-feast-operator-controller-manager}"
 OPERAND_NAMESPACE="${OPERAND_NAMESPACE:-feast-sim-operand}"
@@ -234,22 +235,21 @@ check_dockerfile_hygiene() {
   fi
 
   # Every COPY source must exist in the build context (the repository root).
-  local src
+  local copy_sources src
+  if ! copy_sources="$(python3 "$DOCKERFILE_COPY_SOURCES" "$dockerfile")"; then
+    static_error "$dockerfile: could not parse COPY sources"
+    return
+  fi
+
   while IFS= read -r src; do
     [ -z "$src" ] && continue
     case "$src" in
-      --from=*|/*) continue ;;
+      /*) continue ;;
     esac
     if [ ! -e "$src" ]; then
       static_error "$dockerfile: COPY source '$src' does not exist in the build context"
     fi
-  done < <(awk '
-    /^[[:space:]]*COPY[[:space:]]/ {
-      n = split($0, parts, /[[:space:]]+/)
-      if (parts[2] ~ /^--from=/) next
-      print parts[2]
-    }
-  ' "$dockerfile")
+  done <<< "$copy_sources"
 
   if grep -Eq '^[[:space:]]*RUN[[:space:]].*curl[^|]*\|[[:space:]]*(sh|bash)' "$dockerfile"; then
     warn "$dockerfile downloads and executes a script at build time; a hermetic Konflux build has no network for this step"
@@ -363,6 +363,7 @@ check_workflow_trigger_coverage() {
 validate_static() {
   require_cmd grep
   require_cmd awk
+  require_cmd python3
 
   check_konflux_targets
   check_makefile_env_shadowing

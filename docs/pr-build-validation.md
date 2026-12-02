@@ -31,7 +31,7 @@ All three build for `linux/x86_64`, `linux/arm64`, and `linux/ppc64le`.
 - Requires every image build to declare exactly `linux/x86_64`, `linux/arm64`, and `linux/ppc64le`; a missing or additional platform fails the check.
 - Requires every feature-server requirement to be pinned with `==`, and keeps the `feast[...] == X` pin on line 2 because release CI rewrites that line.
 - Checks `go.mod` / `go.sum` for both modules, warns about `replace` directives that a prefetch would need to resolve.
-- Verifies every `COPY` source in the feature-server Dockerfile exists in the build context, that the image still overlays `sdk/python/feast` from the checkout, and that `.dockerignore` does not exclude it. A `.dockerignore`-only PR is treated as validation-relevant.
+- Verifies every `COPY` source in the feature-server Dockerfile exists in the build context, including JSON-form `COPY` instructions and multiple sources, that the image still overlays `sdk/python/feast` from the checkout, and that `.dockerignore` does not exclude it. A `.dockerignore`-only PR is treated as validation-relevant.
 - Warns about FIPS release blockers (operator built without `-tags strictfipsruntime`), about `curl | sh` at build time (which a hermetic build cannot run), and about workflow trigger gaps in the existing smoke/e2e workflows.
 - Fails if a workflow-level `env:` var is also defined in a `Makefile`. An exported value beats `VAR ?=`, so `KUSTOMIZE_VERSION: '5.7.1'` in this workflow overrode the operator Makefile's `v5.4.3` and made `make deploy` fail with `invalid version: unknown revision 5.7.1`. Simulator variables are therefore prefixed `SIM_`.
 
@@ -85,12 +85,14 @@ unless the explicit skip marker or label is used.
 
 - Extracts the flags the `controller-manager` Deployment passes in the `odh` and `rhoai` overlays.
 - Builds `infra/feast-operator/Dockerfile`, runs the resulting binary with `--help`, and fails if the overlay passes a flag the binary does not define.
-- This compares the rendered overlays with the binary built from the
-  current checkout. It detects overlay/source drift in this repository, but it
-  does **not** compare against the released image selected by `params.env`.
-  RHOAIENG-100779 was version skew between the overlay and the pinned image
-  (`--metrics-cert-path` existed in source but not in the shipped operator), so
-  this check alone does not catch that failure mode.
+- **Limitation:** This compares the rendered overlays with the binary built
+  from the current checkout. It detects overlay/source drift in this repository,
+  but it does **not** compare against the released image selected by
+  `params.env`. RHOAIENG-100779 was version skew between the overlay and the
+  pinned image (`--metrics-cert-path` existed in source but not in the shipped
+  operator), so this check alone does not catch that failure mode. The workflow
+  summary repeats this caveat so the check is not mistaken for a deployed-image
+  contract.
 
 ### Required-check status
 
