@@ -54,7 +54,10 @@ USER 0
 #   libpq    - psycopg[c] (PostgreSQL C adapter)
 #   openblas - numpy/faiss-cpu BLAS runtime (do NOT install openblas-devel here;
 #              compilers and dev headers belong in the builder stage only)
-RUN microdnf install -y git libicu libpq openblas && microdnf clean all
+# git is intentionally NOT installed: nothing in the feature-server runtime
+# shells out to git (the builder sets SETUPTOOLS_SCM_PRETEND_VERSION, so
+# setuptools-scm never needs the VCS metadata either).
+RUN microdnf install -y libicu libpq openblas && microdnf clean all
 
 # Copy installed Python packages and entry-point scripts from builder
 COPY --from=builder /opt/app-root/lib /opt/app-root/lib
