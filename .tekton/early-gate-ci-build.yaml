@@ -6,7 +6,7 @@ metadata:
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     pipelinesascode.tekton.dev/cancel-in-progress: "true"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
-    pipelinesascode.tekton.dev/on-cel-expression: 'has(body.comment) && body.comment.body.matches("(?m)^/early-gate(-build)?$" && konflux_cluster == "stone-prod-p02"'
+    pipelinesascode.tekton.dev/on-cel-expression: 'has(body.comment) && body.comment.body.matches("(?m)^/early-gate(-build)?$") && konflux_cluster == "stone-prod-p02"'
   labels:
     appstudio.openshift.io/application: gated-artifacts-promoter
     appstudio.openshift.io/component: early-gate-build
