@@ -7,7 +7,9 @@ metadata:
     pipelinesascode.tekton.dev/cancel-in-progress: "true"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
     pipelinesascode.tekton.dev/on-event: "[issue_comment]"
-    pipelinesascode.tekton.dev/on-cel-expression: 'event == "issue_comment" && konflux_cluster == "stone-prod-p02"'
+    pipelinesascode.tekton.dev/on-cel-expression: |-
+      konflux_cluster == "stone-prod-p02"
+      && (event == "issue_comment")
   labels:
     appstudio.openshift.io/application: gated-artifacts-promoter
     appstudio.openshift.io/component: early-gate-build
