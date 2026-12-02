@@ -18,9 +18,7 @@ class CopySourcesTest(unittest.TestCase):
         self.assertEqual(
             sources("COPY --chown=1001:0 --chmod=755 a.txt /dest\n"), ["a.txt"]
         )
-        self.assertEqual(
-            sources("COPY --chown 1001:0 a.txt /dest\n"), ["a.txt"]
-        )
+        self.assertEqual(sources("COPY --chown 1001:0 a.txt /dest\n"), ["a.txt"])
 
     def test_json_form(self):
         self.assertEqual(
