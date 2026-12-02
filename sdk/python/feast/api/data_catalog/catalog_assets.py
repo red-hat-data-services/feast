@@ -22,7 +22,6 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timezone
-from inspect import signature
 from typing import Any, Literal, TypedDict
 
 from pydantic import TypeAdapter
@@ -31,13 +30,22 @@ from feast.api.data_catalog.catalog_utils import (
     CATALOG_MANAGED_TAG,
     CATALOG_MANAGED_VALUE,
     CATALOG_PROJECT,
+    _collection_present_in_mutate,
+    _commit_saved_dataset_write,
+    _is_catalog_managed_dataset,
+    _load_saved_dataset_by_name,
+    _mutate_catalog_project,
+    _saved_dataset_name_exists,
     ensure_catalog_project,
+    ns_meta_key,
     scoped_name,
     unscoped_name,
 )
 from feast.api.data_catalog.errors import (
     AlreadyExistsException,
     BadRequestException,
+    NoSuchAssetException,
+    NoSuchNamespaceException,
     ServiceFailureException,
 )
 from feast.api.data_catalog.models import (
@@ -49,9 +57,10 @@ from feast.api.data_catalog.models import (
     UnstructuredAssetResponse,
     UnstructuredFormat,
 )
-from feast.errors import SavedDatasetAlreadyExists, SavedDatasetNotFound
+from feast.errors import ProjectObjectNotFoundException, SavedDatasetNotFound
 from feast.infra.offline_stores.file_source import SavedDatasetFileStorage
 from feast.infra.registry.base_registry import BaseRegistry
+from feast.project import Project
 from feast.saved_dataset import SavedDataset, SavedDatasetColumn
 
 _PLACEHOLDER_FEATURES = ["fv:feature"]
@@ -249,6 +258,11 @@ def validate_property_overlap(
         )
 
 
+def _catalog_write_yield_point() -> None:
+    """No-op. Tests monkeypatch this to pause create/replace before mutate."""
+    return
+
+
 def insert_catalog_dataset(
     registry: BaseRegistry,
     *,
@@ -262,8 +276,13 @@ def insert_catalog_dataset(
 ) -> SavedDataset:
     """Insert a catalog-managed SavedDataset. Duplicate → 409.
 
-    Sequential: exists-check. Concurrent: SqlRegistry ``on_conflict='raise'``.
-    Does not change Feast's default IntegrityError skip on ``feast apply``.
+    SQL: collection existence, duplicate name, and insert run in one
+    ``mutate_project`` transaction. ``apply_saved_dataset`` is not used on
+    that path because it opens a separate transaction.
+
+    File registry: process-local lock only, not a cross-process guarantee.
+    Routes may keep an early collection check; the in-transaction check
+    decides whether to write.
     """
     ensure_catalog_project(registry)
     name = scoped_name(rhai_ns, collection, display_name)
@@ -291,17 +310,25 @@ def insert_catalog_dataset(
         columns=columns or [],
         tags=stamped,
     )
-    apply_kwargs: dict[str, Any] = {}
+    key = ns_meta_key(rhai_ns, collection)
+    _catalog_write_yield_point()
+
+    def mutator(project: Project, conn: Any) -> None:
+        if not _collection_present_in_mutate(
+            project, registry, conn, rhai_ns, collection, key
+        ):
+            raise NoSuchNamespaceException(f"Namespace does not exist: {collection}")
+        if _saved_dataset_name_exists(registry, conn, name):
+            raise AlreadyExistsException(
+                f"Asset already exists: {collection}.{display_name}"
+            )
+        _commit_saved_dataset_write(registry, conn, dataset, mode="insert")
+
     try:
-        if "on_conflict" in signature(registry.apply_saved_dataset).parameters:
-            apply_kwargs["on_conflict"] = "raise"
-    except (TypeError, ValueError):
-        pass
-    try:
-        registry.apply_saved_dataset(dataset, CATALOG_PROJECT, **apply_kwargs)
-    except SavedDatasetAlreadyExists as exc:
-        raise AlreadyExistsException(
-            f"Asset already exists: {collection}.{display_name}"
+        _mutate_catalog_project(registry, mutator)
+    except ProjectObjectNotFoundException as exc:
+        raise NoSuchNamespaceException(
+            f"Namespace does not exist: {collection}"
         ) from exc
     return registry.get_saved_dataset(name, CATALOG_PROJECT, allow_cache=False)
 
@@ -349,8 +376,46 @@ def list_catalog_datasets(
 def replace_catalog_dataset(
     registry: BaseRegistry, dataset: SavedDataset
 ) -> SavedDataset:
-    registry.apply_saved_dataset(dataset, CATALOG_PROJECT)
-    return registry.get_saved_dataset(dataset.name, CATALOG_PROJECT, allow_cache=False)
+    """Update a catalog-managed SavedDataset in place.
+
+    SQL: collection and row identity are re-checked on the mutate
+    connection. A rename that already committed fails this write instead of
+    upserting a stale scoped name.
+
+    File registry: process-local lock only, not a cross-process guarantee.
+    """
+    ns = dataset.namespace or ""
+    collection = dataset.collection or ""
+    name = dataset.name
+    key = ns_meta_key(ns, collection)
+    _catalog_write_yield_point()
+
+    def mutator(project: Project, conn: Any) -> None:
+        if not _collection_present_in_mutate(
+            project, registry, conn, ns, collection, key
+        ):
+            raise NoSuchNamespaceException(f"Namespace does not exist: {collection}")
+        existing = _load_saved_dataset_by_name(registry, conn, name)
+        if (
+            existing is None
+            or not _is_catalog_managed_dataset(existing)
+            or existing.namespace != ns
+            or existing.collection != collection
+        ):
+            try:
+                display = unscoped_name(name)
+            except ValueError:
+                display = name
+            raise NoSuchAssetException(f"Asset does not exist: {collection}.{display}")
+        _commit_saved_dataset_write(registry, conn, dataset, mode="replace")
+
+    try:
+        _mutate_catalog_project(registry, mutator, create_if_missing=False)
+    except ProjectObjectNotFoundException as exc:
+        raise NoSuchNamespaceException(
+            f"Namespace does not exist: {collection}"
+        ) from exc
+    return registry.get_saved_dataset(name, CATALOG_PROJECT, allow_cache=False)
 
 
 def delete_catalog_dataset(

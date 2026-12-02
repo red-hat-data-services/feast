@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import json
 import threading
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from fastapi import Request
 
@@ -50,6 +50,7 @@ from feast.api.data_catalog.errors import (
 from feast.errors import (
     ConcurrentVersionConflict,
     ProjectObjectNotFoundException,
+    SavedDatasetAlreadyExists,
     SavedDatasetNotFound,
 )
 from feast.infra.registry.base_registry import BaseRegistry
@@ -67,6 +68,7 @@ CATALOG_MANAGED_TAG = "_catalog_managed"
 CATALOG_MANAGED_VALUE = "true"
 _CATALOG_MANAGED_TAGS = {CATALOG_MANAGED_TAG: CATALOG_MANAGED_VALUE}
 # File / other registries have no Project row lock. Production catalog is SQL.
+# This lock is process-local and is not a cross-process SQL transaction.
 _FALLBACK_PROJECT_LOCK = threading.Lock()
 
 
@@ -355,7 +357,14 @@ def _mutate_catalog_project(
     *,
     create_if_missing: bool = True,
 ) -> None:
-    """Run ``mutator(project, conn)`` with SQL compare-and-swap when available."""
+    """Run ``mutator(project, conn)`` with SQL compare-and-swap when available.
+
+    SQL: ``conn`` is the write transaction. A failed project CAS rolls back
+    work on that connection before retrying.
+
+    File / other registries: process-local ``_FALLBACK_PROJECT_LOCK`` only.
+    That is not a SQL transaction and is not a cross-process guarantee.
+    """
 
     def catalog_mutator(project: Project, conn: Any) -> None:
         if create_if_missing and not project.description:
@@ -739,6 +748,149 @@ def _commit_saved_dataset_identity(
                 f"{cleanup_exc}"
             ) from exc
         raise
+
+
+def _asset_label(dataset: SavedDataset) -> str:
+    try:
+        _ns, collection, display = parse_scoped_name(dataset.name)
+    except ValueError:
+        collection = dataset.collection or ""
+        display = dataset.name
+    return f"{collection}.{display}"
+
+
+def _write_saved_dataset_row(
+    conn: Any,
+    dataset: SavedDataset,
+    *,
+    mode: Literal["insert", "replace"],
+) -> None:
+    """INSERT or UPDATE one SavedDataset on the caller's transaction.
+
+    Does not open a connection, bump the project row, or refresh the cache.
+    ``mutate_project`` owns those. ``apply_saved_dataset`` is not used here.
+    """
+    from sqlalchemy import insert as sa_insert
+    from sqlalchemy import select as sa_select
+    from sqlalchemy import update as sa_update
+    from sqlalchemy.exc import IntegrityError
+
+    from feast.infra.registry.sql import saved_datasets
+    from feast.utils import _utc_now
+
+    now = _utc_now()
+    name = dataset.name
+    existing = conn.execute(
+        sa_select(
+            saved_datasets.c.saved_dataset_name,
+            saved_datasets.c.saved_dataset_proto,
+        ).where(
+            saved_datasets.c.project_id == CATALOG_PROJECT,
+            saved_datasets.c.saved_dataset_name == name,
+        )
+    ).first()
+
+    if mode == "insert":
+        if existing is not None:
+            raise AlreadyExistsException(
+                f"Asset already exists: {_asset_label(dataset)}"
+            )
+        if dataset.created_timestamp is None:
+            dataset.created_timestamp = now
+        if dataset.last_updated_timestamp is None:
+            dataset.last_updated_timestamp = now
+        payload = dataset.to_proto().SerializeToString()
+        values = {
+            "saved_dataset_name": name,
+            "project_id": CATALOG_PROJECT,
+            "namespace": dataset.namespace or "",
+            "collection": dataset.collection or "",
+            "saved_dataset_proto": payload,
+            "last_updated_timestamp": int(dataset.last_updated_timestamp.timestamp()),
+        }
+        try:
+            with conn.begin_nested():
+                conn.execute(sa_insert(saved_datasets).values(values))
+        except IntegrityError as exc:
+            raise AlreadyExistsException(
+                f"Asset already exists: {_asset_label(dataset)}"
+            ) from exc
+        return
+
+    if existing is None:
+        raise NoSuchAssetException(f"Asset does not exist: {_asset_label(dataset)}")
+    stored = _dataset_from_proto_bytes(existing._mapping["saved_dataset_proto"])
+    dataset.created_timestamp = stored.created_timestamp
+    dataset.last_updated_timestamp = now
+    payload = dataset.to_proto().SerializeToString()
+    result = conn.execute(
+        sa_update(saved_datasets)
+        .where(
+            saved_datasets.c.project_id == CATALOG_PROJECT,
+            saved_datasets.c.saved_dataset_name == name,
+        )
+        .values(
+            namespace=dataset.namespace or "",
+            collection=dataset.collection or "",
+            saved_dataset_proto=payload,
+            last_updated_timestamp=int(dataset.last_updated_timestamp.timestamp()),
+        )
+    )
+    if result.rowcount == 1:
+        return
+    if result.rowcount == -1:
+        still = conn.execute(
+            sa_select(saved_datasets.c.saved_dataset_name).where(
+                saved_datasets.c.project_id == CATALOG_PROJECT,
+                saved_datasets.c.saved_dataset_name == name,
+            )
+        ).first()
+        if still is not None:
+            return
+    raise ServiceFailureException(
+        f"Could not update asset {name}: the row changed during the update"
+    )
+
+
+def _commit_saved_dataset_write(
+    registry: BaseRegistry,
+    conn: Any,
+    dataset: SavedDataset,
+    *,
+    mode: Literal["insert", "replace"],
+) -> None:
+    """Persist proto and denormalized namespace/collection columns.
+
+    SQL: write on ``conn``. Do not call ``apply_saved_dataset`` — it starts
+    its own transaction, so a collection check on this connection would not
+    cover the insert.
+
+    File registry: ``apply_saved_dataset`` under the process-local fallback
+    lock. That is not a cross-process guarantee.
+    """
+    if conn is not None:
+        _write_saved_dataset_row(conn, dataset, mode=mode)
+        return
+    if mode == "insert":
+        apply_kwargs: dict[str, Any] = {}
+        try:
+            from inspect import signature
+
+            if "on_conflict" in signature(registry.apply_saved_dataset).parameters:
+                apply_kwargs["on_conflict"] = "raise"
+        except (TypeError, ValueError):
+            pass
+        try:
+            registry.apply_saved_dataset(dataset, CATALOG_PROJECT, **apply_kwargs)
+        except SavedDatasetAlreadyExists as exc:
+            raise AlreadyExistsException(
+                f"Asset already exists: {_asset_label(dataset)}"
+            ) from exc
+        return
+    existing = _load_saved_dataset_by_name(registry, None, dataset.name)
+    if existing is None or not _is_catalog_managed_dataset(existing):
+        raise NoSuchAssetException(f"Asset does not exist: {_asset_label(dataset)}")
+    registry.apply_saved_dataset(dataset, CATALOG_PROJECT)
 
 
 def _plan_collection_asset_moves(

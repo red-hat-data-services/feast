@@ -14,7 +14,9 @@
 
 """Collection rename and asset move. Existing delete-if-empty behavior stays."""
 
+import os
 import tempfile
+import threading
 
 import pytest
 from fastapi import FastAPI
@@ -28,10 +30,13 @@ from feast.api.data_catalog.catalog_utils import (
     DEFAULT_COLLECTION,
     ns_meta_key,
     scoped_name,
+    unscoped_name,
 )
 from feast.api.data_catalog.config import CATALOG_CONFIG_ENDPOINTS, get_config_router
 from feast.api.data_catalog.errors import register_error_handlers
+from feast.api.data_catalog.generic_tables import get_generic_table_router
 from feast.api.data_catalog.namespaces import get_namespace_router
+from feast.api.data_catalog.volumes import get_volume_router
 from feast.errors import SavedDatasetNotFound
 from feast.infra.offline_stores.file_source import SavedDatasetFileStorage
 from feast.infra.registry.sql import SqlRegistry, SqlRegistryConfig
@@ -41,6 +46,10 @@ NS = "demo-user-1"
 NS2 = "demo-user-2"
 COL = "underwriting"
 DEST = "pricing"
+AUTH = {"X-User": "uw"}
+_ENGINES = ["sqlite"]
+if os.environ.get("FEAST_CATALOG_TEST_POSTGRES_URL"):
+    _ENGINES.append("postgres")
 
 
 @pytest.fixture
@@ -66,7 +75,60 @@ def _client(registry) -> TestClient:
     app.include_router(get_config_router())
     app.include_router(get_namespace_router())
     app.include_router(get_asset_router())
+    app.include_router(get_generic_table_router())
+    app.include_router(get_volume_router())
     return TestClient(app, raise_server_exceptions=False)
+
+
+def _threaded_registry(engine: str = "sqlite") -> SqlRegistry:
+    if engine == "postgres":
+        url = os.environ["FEAST_CATALOG_TEST_POSTGRES_URL"]
+        return SqlRegistry(
+            SqlRegistryConfig(
+                registry_type="sql",
+                path=url,
+                purge_feast_metadata=False,
+                sqlalchemy_config_kwargs={"echo": False, "poolclass": NullPool},
+            ),
+            "scratch",
+            None,
+        )
+    _fd, registry_path = tempfile.mkstemp()
+    return SqlRegistry(
+        SqlRegistryConfig(
+            registry_type="sql",
+            path=f"sqlite:///{registry_path}",
+            purge_feast_metadata=False,
+            sqlalchemy_config_kwargs={
+                "echo": False,
+                "connect_args": {"check_same_thread": False, "timeout": 30},
+                "poolclass": NullPool,
+            },
+        ),
+        "scratch",
+        None,
+    )
+
+
+def _dataset_exists(registry: SqlRegistry, scoped: str) -> bool:
+    try:
+        registry.get_saved_dataset(scoped, CATALOG_PROJECT, allow_cache=False)
+    except SavedDatasetNotFound:
+        return False
+    return True
+
+
+def _display_rows(registry: SqlRegistry, display_name: str) -> list[SavedDataset]:
+    rows: list[SavedDataset] = []
+    for dataset in registry.list_saved_datasets(
+        CATALOG_PROJECT, namespace=NS, allow_cache=False
+    ):
+        try:
+            if unscoped_name(dataset.name) == display_name:
+                rows.append(dataset)
+        except ValueError:
+            continue
+    return rows
 
 
 def _managed_dataset(
@@ -538,5 +600,170 @@ def test_concurrent_renames_of_different_collections_both_succeed():
             ).collection
             == "beta-v2"
         )
+    finally:
+        registry.teardown()
+
+
+def _create_asset(client: TestClient, kind: str, collection: str, display: str):
+    if kind == "table":
+        return client.post(
+            f"/v1/{NS}/namespaces/{collection}/generic-tables",
+            json={"name": display, "format": "parquet"},
+            headers=AUTH,
+        )
+    return client.post(
+        f"/v1/{NS}/namespaces/{collection}/volumes",
+        json={"name": display, "format": "documents"},
+        headers=AUTH,
+    )
+
+
+def _patch_asset(client: TestClient, kind: str, collection: str, display: str):
+    if kind == "table":
+        return client.patch(
+            f"/v1/{NS}/namespaces/{collection}/generic-tables/{display}",
+            json={"description": "stale-write"},
+        )
+    return client.patch(
+        f"/v1/{NS}/namespaces/{collection}/volumes/{display}",
+        json={"description": "stale-write"},
+    )
+
+
+@pytest.mark.parametrize("engine", _ENGINES)
+@pytest.mark.parametrize("kind", ["table", "volume"])
+def test_create_interleaved_with_rename_does_not_resurrect_old(
+    engine, kind, monkeypatch
+):
+    """Pause create after it starts, let rename finish, then resume create.
+
+    Either serial order is valid: create commits first and rename moves the
+    new asset, or rename commits first and create against the old name is
+    rejected. Old must not reappear, and the display name has at most one row.
+    """
+    registry = _threaded_registry(engine)
+    try:
+        client = _client(registry)
+        client.post(f"/v1/{NS}/namespaces", json={"namespace": [COL]})
+        display = "new-asset"
+        started = threading.Event()
+        proceed = threading.Event()
+
+        def yield_point() -> None:
+            started.set()
+            assert proceed.wait(timeout=30)
+
+        monkeypatch.setattr(
+            "feast.api.data_catalog.catalog_assets._catalog_write_yield_point",
+            yield_point,
+        )
+        result: dict[str, object] = {}
+
+        def worker() -> None:
+            response = _create_asset(_client(registry), kind, COL, display)
+            result["status"] = response.status_code
+            result["body"] = response.json()
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        assert started.wait(timeout=30)
+        renamed = client.post(
+            f"/v1/{NS}/namespaces/{COL}/rename",
+            json={"newNamespace": ["renamed"]},
+        )
+        assert renamed.status_code == 200, renamed.text
+        proceed.set()
+        thread.join(timeout=30)
+        assert not thread.is_alive()
+
+        listed = client.get(f"/v1/{NS}/namespaces").json()["namespaces"]
+        assert [COL] not in listed
+        assert ["renamed"] in listed
+        old_scoped = scoped_name(NS, COL, display)
+        new_scoped = scoped_name(NS, "renamed", display)
+        assert not _dataset_exists(registry, old_scoped)
+        created = result.get("status") in (200, 201)
+        if created:
+            assert _dataset_exists(registry, new_scoped)
+        else:
+            assert result.get("status") == 404
+            body = result["body"]
+            assert isinstance(body, dict)
+            assert body["error"]["type"] == "NoSuchNamespaceException"
+            assert not _dataset_exists(registry, new_scoped)
+        matches = _display_rows(registry, display)
+        assert len(matches) <= 1
+        if matches:
+            assert matches[0].collection == "renamed"
+            assert matches[0].name == new_scoped
+    finally:
+        registry.teardown()
+
+
+@pytest.mark.parametrize("engine", _ENGINES)
+@pytest.mark.parametrize("kind", ["table", "volume"])
+def test_stale_patch_does_not_recreate_old_name(engine, kind, monkeypatch):
+    registry = _threaded_registry(engine)
+    try:
+        client = _client(registry)
+        client.post(f"/v1/{NS}/namespaces", json={"namespace": [COL]})
+        display = "risk_scores"
+        created = _create_asset(client, kind, COL, display)
+        assert created.status_code in (200, 201), created.text
+        asset_uuid = created.json()["uuid"]
+        started = threading.Event()
+        proceed = threading.Event()
+
+        def yield_point() -> None:
+            started.set()
+            assert proceed.wait(timeout=30)
+
+        monkeypatch.setattr(
+            "feast.api.data_catalog.catalog_assets._catalog_write_yield_point",
+            yield_point,
+        )
+        result: dict[str, object] = {}
+
+        def worker() -> None:
+            response = _patch_asset(_client(registry), kind, COL, display)
+            result["status"] = response.status_code
+            result["body"] = response.json()
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        assert started.wait(timeout=30)
+        renamed = client.post(
+            f"/v1/{NS}/namespaces/{COL}/rename",
+            json={"newNamespace": ["renamed"]},
+        )
+        assert renamed.status_code == 200, renamed.text
+        proceed.set()
+        thread.join(timeout=30)
+        assert not thread.is_alive()
+
+        listed = client.get(f"/v1/{NS}/namespaces").json()["namespaces"]
+        assert [COL] not in listed
+        old_scoped = scoped_name(NS, COL, display)
+        new_scoped = scoped_name(NS, "renamed", display)
+        assert not _dataset_exists(registry, old_scoped)
+        assert _dataset_exists(registry, new_scoped)
+        assert result.get("status") == 404
+        body = result["body"]
+        assert isinstance(body, dict)
+        assert body["error"]["type"] in {
+            "NoSuchNamespaceException",
+            "NoSuchAssetException",
+            "NoSuchTableException",
+            "NoSuchVolumeException",
+        }
+        uuid_matches = [
+            dataset
+            for dataset in _display_rows(registry, display)
+            if (dataset.tags or {}).get("uuid") == asset_uuid
+        ]
+        assert len(uuid_matches) == 1
+        assert uuid_matches[0].name == new_scoped
+        assert uuid_matches[0].collection == "renamed"
+        assert uuid_matches[0].description != "stale-write"
     finally:
         registry.teardown()
