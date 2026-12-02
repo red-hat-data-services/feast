@@ -262,6 +262,12 @@ class UnstructuredAssetResponse(AssetResponseBase):
     format: UnstructuredFormat
 
 
+AssetResponse = Annotated[
+    StructuredAssetResponse | UnstructuredAssetResponse,
+    Field(discriminator="asset_type"),
+]
+
+
 class ConnectionAssetSummary(BaseModel):
     """Compact asset metadata returned by connection lookup."""
 
