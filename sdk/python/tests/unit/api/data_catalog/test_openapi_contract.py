@@ -201,6 +201,7 @@ def test_optional_body_matches_omitted_body():
 def test_catalog_path_filter():
     assert is_catalog_path("/v1/config")
     assert is_catalog_path("/v1/{project}/namespaces/default/generic-tables")
+    assert is_catalog_path("/v1/{project}/connections/{source}/{connection_id}/assets")
     assert not is_catalog_path("/entities")
     assert not is_catalog_path("/v1/projects")
 

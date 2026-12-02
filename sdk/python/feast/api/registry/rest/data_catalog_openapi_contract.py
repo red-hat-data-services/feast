@@ -18,8 +18,12 @@ Kept out of ``feast.api.data_catalog`` so that package stays free of
 RestRegistryServer / DATA_REGISTRY_ENABLED identifiers. Pin file:
 ``feast/api/data_catalog/contract_pin.yaml``.
 
-Match is the advertised catalog API (paths, methods, success/501,
-requestBody required, catalog schema names), not byte-identical documents.
+This is not full OpenAPI compatibility. It checks the advertised catalog
+API surface: paths, methods, success/501, requestBody required, success
+schema *names*, presence of a few catalog schemas, and that
+``asset_type`` is required on the split asset responses. It does not
+compare most schema fields, types, formats, examples, or descriptions.
+A field-level drift can pass.
 
 FastAPI extra ``422`` and yaml ``401``/``403`` (kube-rbac-proxy) are ignored.
 Yaml ``400``/``404``/``409`` that Feast raises from exception handlers but
@@ -62,6 +66,7 @@ CATALOG_PATH_PREFIXES = (
     "/v1/{project}/tables",
     "/v1/{project}/labels",
     "/v1/{project}/search",
+    "/v1/{project}/connections",
 )
 HTTP_METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
 
@@ -304,6 +309,7 @@ def compare_catalog_openapi(
                 f"Feast {feast_schema} vs yaml {yaml_schema}"
             )
 
+    # Schema check is names + required asset_type only, not field/type equality.
     feast_schemas = (feast_spec.get("components") or {}).get("schemas") or {}
     yaml_schemas = (yaml_spec.get("components") or {}).get("schemas") or {}
     for name in REQUIRED_SCHEMAS:
