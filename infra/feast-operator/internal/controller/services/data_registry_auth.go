@@ -44,6 +44,7 @@ var dataRegistryAuthCatalogEndpointPaths = []string{
 	"/v1/{project}/namespaces/{collection}/generic-tables/{table}",
 	"/v1/{project}/labels",
 	"/v1/{project}/labels/{label}",
+	"/v1/{project}/connections/{source}/{connection_id}/assets",
 	// Iceberg catalog search is tenant-scoped; proxy SAR uses {project}.
 	// Distinct from Feast registry GET /search (ignore-paths, server-side SAR).
 	"/v1/{project}/search",

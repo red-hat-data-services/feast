@@ -228,7 +228,7 @@ var _ = Describe("Data Registry", func() {
 		Expect(*deploy.Spec.Replicas).To(Equal(int32(1)))
 		Expect(deploy.Spec.Template.Spec.ServiceAccountName).To(Equal(feast.initFeastSA().Name))
 		Expect(deploy.Spec.Template.Annotations).To(HaveKeyWithValue(
-			"dataregistry.opendatahub.io/auth-config-revision", "format2-path-capture-v2"))
+			"dataregistry.opendatahub.io/auth-config-revision", "format2-path-capture-v3"))
 
 		// Owner reference
 		Expect(deploy.OwnerReferences).To(HaveLen(1))
@@ -404,6 +404,8 @@ var _ = Describe("Data Registry", func() {
 		// Catalog: path capture for Feast project (= K8s namespace).
 		Expect(authContent).To(ContainSubstring("path: /v1/{project}/namespaces"))
 		Expect(authContent).To(ContainSubstring(`namespace: '{{ index .PathParams "project" }}'`))
+		Expect(authContent).To(ContainSubstring(
+			"path: /v1/{project}/connections/{source}/{connection_id}/assets"))
 
 		// Legacy registry REST: ?project= and /api/v1 prefix.
 		for _, path := range []string{"/entities", "/feature_views", "/data_sources",
