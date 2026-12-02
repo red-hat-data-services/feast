@@ -50,14 +50,22 @@ FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:612eb994cd425
 USER 0
 
 # Runtime shared libraries required by compiled Python extensions:
-#   libicu   - pyarrow (Arrow C++ depends on ICU)
-#   libpq    - psycopg[c] (PostgreSQL C adapter)
-#   openblas - numpy/faiss-cpu BLAS runtime (do NOT install openblas-devel here;
-#              compilers and dev headers belong in the builder stage only)
+#   libpq    - psycopg[c] C extension is compiled from source in the builder
+#              and links the system libpq at runtime
+#   openblas - ppc64le only: the RHAI-built numpy wheel for Power links the
+#              system OpenBLAS (libopenblasp.so.0). On x86_64/aarch64 the
+#              manylinux numpy and faiss-cpu wheels bundle their own OpenBLAS.
+# libicu is intentionally NOT installed: the pyarrow wheels statically link
+# Arrow's ICU dependency (manylinux policy forbids ICU deps; verified on the
+# ppc64le IBM/RHAI-built wheels as well), so no wheel needs system ICU.
 # git is intentionally NOT installed: nothing in the feature-server runtime
 # shells out to git (the builder sets SETUPTOOLS_SCM_PRETEND_VERSION, so
 # setuptools-scm never needs the VCS metadata either).
-RUN microdnf install -y libicu libpq openblas && microdnf clean all
+RUN if [ "$(uname -m)" = "ppc64le" ]; then \
+        microdnf install -y libpq openblas && microdnf clean all; \
+    else \
+        microdnf install -y libpq && microdnf clean all; \
+    fi
 
 # Copy installed Python packages and entry-point scripts from builder
 COPY --from=builder /opt/app-root/lib /opt/app-root/lib

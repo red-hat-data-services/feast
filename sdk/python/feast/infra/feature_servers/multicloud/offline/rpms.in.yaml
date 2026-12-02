@@ -3,7 +3,6 @@
 # Packages match Dockerfiles/Dockerfile.feature-server.konflux runtime microdnf install.
 # stageNum is 1-based: 1 = builder (python-312), 2 = runtime (python-312-minimal).
 packages:
-  - libicu
   - libpq
   - openblas
 
