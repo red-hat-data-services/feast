@@ -1,0 +1,72 @@
+---
+# Feast Power (ppc64le) Group Test Pipeline (Pipelines-as-Code)
+#
+# Same Feast operator + feature-server group e2e as /group-test, but runs against a
+# shared Power OpenShift cluster (tenant kubeconfig Secret) instead of provisioning
+# an ephemeral cluster.
+#
+# Triggers:
+#   - Comment: /feast-power-group-test on a pull request (manual only — no auto PR run)
+#
+# Pipeline definition:
+#   odh-konflux-central/integration-tests/feast/pr-power-group-testing-pipeline.yaml
+#
+# Prerequisites:
+#   - PR images built for both odh-feast-operator-ci and odh-feature-server-ci
+#     (multi-arch including linux/ppc64le)
+#
+# Required template variables (supplied by Pipelines-as-Code):
+#   - revision, target_branch, pull_request_number, git_auth_secret
+#
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  annotations:
+    build.appstudio.openshift.io/repo: https://github.com/opendatahub-io/feast?rev={{revision}}
+    build.appstudio.redhat.com/commit_sha: '{{revision}}'
+    build.appstudio.redhat.com/target_branch: '{{target_branch}}'
+    build.appstudio.redhat.com/pull_request_number: '{{pull_request_number}}'
+    pipelinesascode.tekton.dev/cancel-in-progress: "false"
+    pipelinesascode.tekton.dev/max-keep-runs: "3"
+    # Manual Power e2e only — does not auto-run on PR open/update or group-test events.
+    pipelinesascode.tekton.dev/on-comment: "^/feast-power-group-test"
+  name: feast-power-group-test
+  namespace: open-data-hub-tenant
+  labels:
+    appstudio.openshift.io/application: group-testing
+    appstudio.openshift.io/component: feast-group
+    pipelines.appstudio.openshift.io/type: test
+spec:
+  params:
+  - name: group-components
+    value: '{ "odh-feast-operator-ci": "opendatahub/feast-operator", "odh-feature-server-ci": "opendatahub/feature-server" }'
+  # Tenant Secret with key "kubeconfig" for the shared Power OpenShift cluster.
+  - name: cluster-kubeconfig-secret
+    value: feast-power-shared-kubeconfig
+  pipelineRef:
+    resolver: git
+    params:
+    - name: url
+      value: https://github.com/opendatahub-io/odh-konflux-central.git
+    - name: revision
+      value: main
+    - name: pathInRepo
+      value: integration-tests/feast/pr-power-group-testing-pipeline.yaml
+  taskRunTemplate:
+    podTemplate:
+      nodeSelector:
+        konflux-ci.dev/workload: konflux-tenants
+      tolerations:
+      - effect: NoSchedule
+        key: konflux-ci.dev/workload
+        operator: Equal
+        value: konflux-tenants
+    serviceAccountName: konflux-integration-runner
+  timeouts:
+    # Shared Power cluster — no provision; cap wall-clock at 2h for deploy+suites.
+    pipeline: 2h0m0s
+    tasks: 2h0m0s
+  workspaces:
+  - name: git-auth
+    secret:
+      secretName: '{{ git_auth_secret }}'
