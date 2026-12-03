@@ -325,7 +325,7 @@ func (feast *FeastServices) setDataRegistryDeployment(deploy *appsv1.Deployment)
 				Annotations: map[string]string{
 					// kube-rbac-proxy reads auth.yaml only at process start.
 					// Bump this when SAR config semantics change so pods roll.
-					"dataregistry.opendatahub.io/auth-config-revision": "format2-path-capture-v2",
+					"dataregistry.opendatahub.io/auth-config-revision": "format2-path-capture-v3",
 				},
 			},
 			Spec: corev1.PodSpec{

@@ -63,6 +63,30 @@ class UpdateNamespacePropertiesResponse(BaseModel):
     missing: list[str]
 
 
+class RenameNamespaceRequest(BaseModel):
+    """Rename one collection. ``newNamespace`` matches CreateNamespaceRequest."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    new_namespace: list[str] = Field(
+        alias="newNamespace",
+        min_length=1,
+        max_length=1,
+    )
+
+
+class MoveAssetRequest(BaseModel):
+    """Move one asset to an existing collection. The asset's display name is kept."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    destination_namespace: list[str] = Field(
+        alias="destinationNamespace",
+        min_length=1,
+        max_length=1,
+    )
+
+
 class TableIdentifier(BaseModel):
     namespace: list[str]
     name: str
@@ -238,8 +262,30 @@ class UnstructuredAssetResponse(AssetResponseBase):
     format: UnstructuredFormat
 
 
+AssetResponse = Annotated[
+    StructuredAssetResponse | UnstructuredAssetResponse,
+    Field(discriminator="asset_type"),
+]
+
+
+class ConnectionAssetSummary(BaseModel):
+    """Compact asset metadata returned by connection lookup."""
+
+    uuid: UUID
+    name: str
+    description: str | None = None
+    owner: str
+    asset_type: Literal["table", "volume"]
+    format: str
+    collection: str
+
+
 class AssetListResponse(BaseModel):
     assets: list[StructuredAssetResponse]
+
+
+class ListConnectionAssetsResponse(BaseModel):
+    assets: list[ConnectionAssetSummary]
 
 
 class ListVolumesResponse(BaseModel):

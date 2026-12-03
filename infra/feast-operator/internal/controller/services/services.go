@@ -551,6 +551,15 @@ func GetIntraCommunicationConfigMapName(featureStoreName string) string {
 	return handler.FeastPrefix + featureStoreName + "-intra-comm"
 }
 
+// getIntraCommConfigMapName returns "" for a remote registry, whose server uses a
+// different secret, so the pods send their ServiceAccount token instead.
+func (feast *FeastServices) getIntraCommConfigMapName() string {
+	if feast.isRemoteRegistry() {
+		return ""
+	}
+	return GetIntraCommunicationConfigMapName(feast.Handler.FeatureStore.Name)
+}
+
 func (feast *FeastServices) createIntraCommunicationConfigMap() error {
 	logger := log.FromContext(feast.Handler.Context)
 	cr := feast.Handler.FeatureStore
@@ -735,8 +744,7 @@ func (feast *FeastServices) setContainer(containers *[]corev1.Container, feastTy
 		name := string(feastType)
 		workingDir := feast.getFeatureRepoDir()
 		cmd := feast.getContainerCommand(feastType)
-		intraCommCMName := GetIntraCommunicationConfigMapName(feast.Handler.FeatureStore.Name)
-		container := getContainer(name, workingDir, cmd, serverConfigs.ContainerConfigs, fsYamlB64, intraCommCMName)
+		container := getContainer(name, workingDir, cmd, serverConfigs.ContainerConfigs, fsYamlB64, feast.getIntraCommConfigMapName())
 		tls := feast.getTlsConfigs(feastType)
 		probeHandler := feast.getProbeHandler(feastType, tls)
 		container.Ports = []corev1.ContainerPort{}
@@ -838,8 +846,8 @@ func getContainer(name, workingDir string, cmd []string, containerConfigs feastd
 	if len(workingDir) > 0 {
 		container.WorkingDir = workingDir
 	}
-	container.Env = []corev1.EnvVar{
-		{
+	if len(intraCommCMName) > 0 {
+		container.Env = append(container.Env, corev1.EnvVar{
 			Name: IntraCommunicationBase64EnvVar,
 			ValueFrom: &corev1.EnvVarSource{
 				ConfigMapKeyRef: &corev1.ConfigMapKeySelector{
@@ -847,7 +855,7 @@ func getContainer(name, workingDir string, cmd []string, containerConfigs feastd
 					Key:                  intraCommunicationTokenKey,
 				},
 			},
-		},
+		})
 	}
 	if len(fsYamlB64) > 0 {
 		container.Env = append(container.Env, corev1.EnvVar{
