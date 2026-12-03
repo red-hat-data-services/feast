@@ -24,7 +24,6 @@ from __future__ import annotations
 from fastapi import APIRouter, Header, Query, Request, Response
 
 from feast.api.data_catalog.catalog_assets import (
-    catalog_asset_response,
     connection_ref_to_tag,
     delete_catalog_dataset,
     get_catalog_dataset,
@@ -38,6 +37,7 @@ from feast.api.data_catalog.catalog_assets import (
     remove_custom_properties,
     replace_catalog_dataset,
     schema_fields_to_columns,
+    structured_catalog_response,
     validate_property_overlap,
 )
 from feast.api.data_catalog.catalog_utils import (
@@ -54,8 +54,8 @@ from feast.api.data_catalog.errors import (
 )
 from feast.api.data_catalog.models import (
     AssetListResponse,
-    AssetResponse,
     CreateGenericTableRequest,
+    StructuredAssetResponse,
     UpdateGenericTableRequest,
 )
 from feast.infra.offline_stores.file_source import SavedDatasetFileStorage
@@ -121,7 +121,7 @@ def get_generic_table_router() -> APIRouter:
         registry = _registry(request)
         _require_collection(registry, rhai_ns, col)
         assets = [
-            catalog_asset_response(dataset, col)
+            structured_catalog_response(dataset, col)
             for dataset in list_catalog_datasets(
                 registry, rhai_ns, col, asset_type="table"
             )
@@ -134,7 +134,7 @@ def get_generic_table_router() -> APIRouter:
 
     @router.post(
         "/v1/{project}/namespaces/{collection}/generic-tables",
-        response_model=AssetResponse,
+        response_model=StructuredAssetResponse,
         response_model_exclude_unset=True,
         status_code=201,
     )
@@ -146,7 +146,7 @@ def get_generic_table_router() -> APIRouter:
         x_remote_user: str | None = Header(default=None, alias="X-Remote-User"),
         x_user: str | None = Header(default=None, alias="X-User"),
         kubeflow_userid: str | None = Header(default=None, alias="kubeflow-userid"),
-    ) -> AssetResponse:
+    ) -> StructuredAssetResponse:
         rhai_ns = _rhai_ns(project)
         col = _collection_name(collection)
         registry = _registry(request)
@@ -180,26 +180,26 @@ def get_generic_table_router() -> APIRouter:
             description=body.description or "",
             columns=columns,
         )
-        return catalog_asset_response(dataset, col)
+        return structured_catalog_response(dataset, col)
 
     @router.get(
         "/v1/{project}/namespaces/{collection}/generic-tables/{table}",
-        response_model=AssetResponse,
+        response_model=StructuredAssetResponse,
         response_model_exclude_unset=True,
     )
     def get_generic_table(
         project: str, collection: str, table: str, request: Request
-    ) -> AssetResponse:
+    ) -> StructuredAssetResponse:
         rhai_ns = _rhai_ns(project)
         col = _collection_name(collection)
         registry = _registry(request)
         _require_collection(registry, rhai_ns, col)
         dataset = _get_table(registry, rhai_ns, col, _display_name(table))
-        return catalog_asset_response(dataset, col)
+        return structured_catalog_response(dataset, col)
 
     @router.patch(
         "/v1/{project}/namespaces/{collection}/generic-tables/{table}",
-        response_model=AssetResponse,
+        response_model=StructuredAssetResponse,
         response_model_exclude_unset=True,
     )
     def update_generic_table(
@@ -208,7 +208,7 @@ def get_generic_table_router() -> APIRouter:
         table: str,
         body: UpdateGenericTableRequest,
         request: Request,
-    ) -> AssetResponse:
+    ) -> StructuredAssetResponse:
         rhai_ns = _rhai_ns(project)
         col = _collection_name(collection)
         registry = _registry(request)
@@ -255,7 +255,7 @@ def get_generic_table_router() -> APIRouter:
                 raise _as_bad_request(exc) from exc
         dataset.tags = tags
         updated = replace_catalog_dataset(registry, dataset)
-        return catalog_asset_response(updated, col)
+        return structured_catalog_response(updated, col)
 
     @router.delete(
         "/v1/{project}/namespaces/{collection}/generic-tables/{table}",
