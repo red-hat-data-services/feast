@@ -1,5 +1,5 @@
 # Stage 1: Build with full Python 312 image (includes compilers and dev tools)
-FROM registry.access.redhat.com/ubi9/python-312:1@sha256:9353b373fa1cd469157e2bcecc05e6c037e5e938f83bffaafbf53216ca4ea513 AS builder
+FROM registry.access.redhat.com/ubi9/python-312:1@sha256:fe8ca882d4a0168b1761ce4baaccd85c800eaffef63f9a130d0d4a74ea26424a AS builder
 
 USER 0
 
