@@ -18,6 +18,8 @@ package registry
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -230,7 +232,8 @@ func TestBuildIntraCommunicationJWT(t *testing.T) {
 		t.Fatalf("failed to decode payload: %v", err)
 	}
 	var payload struct {
-		Sub string `json:"sub"`
+		Sub               string `json:"sub"`
+		PreferredUsername string `json:"preferred_username"`
 	}
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
 		t.Fatalf("failed to unmarshal payload: %v", err)
@@ -238,6 +241,15 @@ func TestBuildIntraCommunicationJWT(t *testing.T) {
 	expectedSub := ":::" + secretToken
 	if payload.Sub != expectedSub {
 		t.Fatalf("expected sub %q, got %q", expectedSub, payload.Sub)
+	}
+	if payload.PreferredUsername != secretToken {
+		t.Fatalf("expected preferred_username %q, got %q", secretToken, payload.PreferredUsername)
+	}
+
+	mac := hmac.New(sha256.New, []byte(secretToken))
+	mac.Write([]byte(parts[0] + "." + parts[1]))
+	if parts[2] != base64.RawURLEncoding.EncodeToString(mac.Sum(nil)) {
+		t.Fatal("expected the JWT to be signed with the intra-communication token")
 	}
 }
 

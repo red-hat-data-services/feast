@@ -67,6 +67,11 @@ def test_config_endpoints_include_namespace_crud():
         "POST /v1/{prefix}/namespaces/{namespace}/properties"
         in CATALOG_CONFIG_ENDPOINTS
     )
+    assert "POST /v1/{prefix}/namespaces/{namespace}/rename" in CATALOG_CONFIG_ENDPOINTS
+    assert (
+        "POST /v1/{prefix}/namespaces/{namespace}/assets/{asset}/move"
+        in CATALOG_CONFIG_ENDPOINTS
+    )
     assert "GET /v1/{prefix}/namespaces/{namespace}/tables" in CATALOG_CONFIG_ENDPOINTS
     assert (
         "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}"
@@ -91,6 +96,13 @@ def test_config_endpoints_include_namespace_crud():
     assert "GET /v1/{prefix}/labels" in CATALOG_CONFIG_ENDPOINTS
     assert "POST /v1/{prefix}/labels" in CATALOG_CONFIG_ENDPOINTS
     assert "DELETE /v1/{prefix}/labels/{label}" in CATALOG_CONFIG_ENDPOINTS
+
+
+def test_config_endpoints_include_connection_assets():
+    assert (
+        "GET /v1/{prefix}/connections/{source}/{connection_id}/assets"
+        in CATALOG_CONFIG_ENDPOINTS
+    )
 
 
 def test_empty_warehouse_does_not_set_prefix():
