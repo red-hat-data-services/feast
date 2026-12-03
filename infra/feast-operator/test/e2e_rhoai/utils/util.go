@@ -320,6 +320,9 @@ func ApplyFeastS3YamlAndVerify(namespace string, testDir string, feastS3YamlPath
 func CheckDeployment(namespace, name string) {
 	By(fmt.Sprintf("Waiting for %s deployment to become available", name))
 	err := testutils.CheckIfDeploymentExistsAndAvailable(namespace, name, 2*testutils.Timeout)
+	if err != nil {
+		testutils.DumpDeploymentDiagnostics(namespace, name)
+	}
 	Expect(err).ToNot(HaveOccurred(), fmt.Sprintf(
 		"Deployment %s is not available but expected to be.\nError: %v", name, err,
 	))
