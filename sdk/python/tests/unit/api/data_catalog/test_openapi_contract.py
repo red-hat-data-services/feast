@@ -16,6 +16,7 @@ from feast.api.registry.rest.data_catalog_openapi_contract import (
     body_required,
     compare_catalog_openapi,
     is_catalog_path,
+    list_yaml_cases,
     load_pin,
     schema_required_fields,
 )
@@ -204,6 +205,31 @@ def test_catalog_path_filter():
     assert is_catalog_path("/v1/{project}/connections/{source}/{connection_id}/assets")
     assert not is_catalog_path("/entities")
     assert not is_catalog_path("/v1/projects")
+
+
+def test_list_yaml_cases_skips_proxy_and_fastapi_errors():
+    spec = {
+        "paths": {
+            "/v1/config": {
+                "get": {
+                    "responses": {
+                        200: {},
+                        401: {},
+                        403: {},
+                        422: {},
+                    }
+                }
+            },
+            "/v1/{project}/search": {
+                "get": {"responses": {200: {}, 400: {}}},
+            },
+        }
+    }
+    assert set(list_yaml_cases(spec)) == {
+        ("/v1/config", "get", "200"),
+        ("/v1/{project}/search", "get", "200"),
+        ("/v1/{project}/search", "get", "400"),
+    }
 
 
 def test_allof_required_includes_asset_type():

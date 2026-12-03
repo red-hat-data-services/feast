@@ -172,6 +172,24 @@ def is_catalog_path(path: str) -> bool:
     return False
 
 
+def list_yaml_cases(spec: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """Catalog yaml (path, method, status) excluding 401/403/422."""
+    cases: list[tuple[str, str, str]] = []
+    for path, item in (spec.get("paths") or {}).items():
+        if not isinstance(item, dict):
+            continue
+        for method in HTTP_METHODS:
+            operation = item.get(method)
+            if not isinstance(operation, dict):
+                continue
+            for code in operation.get("responses") or {}:
+                status = str(code)
+                if status in IGNORE_STATUSES or not status.isdigit():
+                    continue
+                cases.append((path, method, status))
+    return cases
+
+
 def operations(spec: dict[str, Any], catalog_only: bool) -> dict[tuple[str, str], dict]:
     found: dict[tuple[str, str], dict] = {}
     for path, item in (spec.get("paths") or {}).items():

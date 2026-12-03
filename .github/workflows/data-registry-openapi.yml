@@ -11,6 +11,8 @@ on:
       - "sdk/python/feast/api/registry/rest/data_catalog_integration.py"
       - "sdk/python/feast/api/registry/rest/data_catalog_openapi_contract.py"
       - "sdk/python/tests/unit/api/data_catalog/test_openapi_contract.py"
+      - "sdk/python/tests/unit/api/data_catalog/test_contract_instances.py"
+      - "sdk/python/tests/unit/api/data_catalog/contract_scenarios.py"
       - ".github/workflows/data-registry-openapi.yml"
   push:
     branches: [master]
@@ -19,6 +21,8 @@ on:
       - "sdk/python/feast/api/registry/rest/data_catalog_integration.py"
       - "sdk/python/feast/api/registry/rest/data_catalog_openapi_contract.py"
       - "sdk/python/tests/unit/api/data_catalog/test_openapi_contract.py"
+      - "sdk/python/tests/unit/api/data_catalog/test_contract_instances.py"
+      - "sdk/python/tests/unit/api/data_catalog/contract_scenarios.py"
       - ".github/workflows/data-registry-openapi.yml"
 
 permissions:
@@ -52,6 +56,11 @@ jobs:
         run: |
           export PYTHONPATH="${{ github.workspace }}/sdk/python:${PYTHONPATH}"
           uv run --no-sync python -m feast.api.registry.rest.data_catalog_openapi_contract
+      - name: Validate catalog HTTP bodies against the contract yaml
+        run: |
+          export PYTHONPATH="${{ github.workspace }}/sdk/python:${PYTHONPATH}"
+          uv run --no-sync python -m pytest -m data_registry_contract \
+            sdk/python/tests/unit/api/data_catalog/test_contract_instances.py
       - name: Minimize uv cache
         if: always()
         run: uv cache prune --ci
