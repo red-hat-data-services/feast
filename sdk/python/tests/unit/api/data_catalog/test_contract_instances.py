@@ -16,6 +16,10 @@
 
 JSON bodies are checked against the yaml response schema. Request JSON
 for successful POST/PATCH is checked against the yaml request schema.
+
+Not collected by ``make test-python-unit``: parametrization fetches the
+live yaml. Run via ``make test-data-registry-openapi`` or
+``pytest -m data_registry_contract``.
 """
 
 from __future__ import annotations
