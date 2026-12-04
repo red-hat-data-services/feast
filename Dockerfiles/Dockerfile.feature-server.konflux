@@ -1,5 +1,5 @@
 # Stage 1: Build with full Python 312 image (includes compilers and dev tools)
-FROM registry.access.redhat.com/ubi9/python-312:1@sha256:5b184c2acfe9e2eb9df1a243da8e4a82fedd96e5e7f6648ec5512656177fa326 AS builder
+FROM registry.access.redhat.com/ubi9/python-312:1@sha256:6a56afa30bbafbda620f5c72de6b74272fd55efe7a2790432f6f33c1bf214485 AS builder
 
 USER 0
 
@@ -45,7 +45,7 @@ RUN SETUPTOOLS_SCM_PRETEND_VERSION=$(awk -F'==' 'NR==2{gsub(/[[:space:]]/,"",$2)
     pip install --no-deps '.[minimal]'
 
 # Stage 2: Minimal runtime image (no compilers or dev headers)
-FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:612eb994cd4255fbafd0de6967efba8d72b62c812058e68e28974458529d0523
+FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:3de78e07a8dd91d26b5167bbbf8a3156b9d4c803ed694a1bfc59ac1c9593aeeb
 
 USER 0
 
