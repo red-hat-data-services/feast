@@ -2,18 +2,22 @@ package utils
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/feast-dev/feast/infra/feast-operator/api/feastversion"
 	feastdevv1 "github.com/feast-dev/feast/infra/feast-operator/api/v1"
@@ -65,44 +69,259 @@ func checkIfFeatureStoreCustomResourceConditionsInReady(featureStoreName, namesp
 	return nil
 }
 
-// dumpDeploymentDebugInfo prints pod status, events, and container logs to help
-// diagnose why a Feast deployment never became Available in CI.
-func dumpDeploymentDebugInfo(namespace, deploymentName string) {
-	fmt.Printf("\n===== DEBUG: deployment %s/%s not Available =====\n", namespace, deploymentName)
+const (
+	diagnosticBudget                = 90 * time.Second
+	diagnosticCommandTimeout        = 15 * time.Second
+	diagnosticRemoteNamespaceBudget = 30 * time.Second
+	featureStoreNameLabel           = "feast.dev/name"
+)
 
-	runDebugCmd := func(title string, args ...string) {
-		fmt.Printf("--- %s ---\n", title)
-		cmd := exec.Command("kubectl", args...)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			fmt.Printf("(kubectl %s failed: %v)\n%s\n", strings.Join(args, " "), err, string(out))
-			return
-		}
-		fmt.Printf("%s\n", string(out))
+func kubectlWithTimeout(ctx context.Context, args ...string) ([]byte, []byte, error) {
+	return kubectlWithDeadline(ctx, diagnosticCommandTimeout, args...)
+}
+
+func kubectlWithDeadline(ctx context.Context, commandTimeout time.Duration, args ...string) ([]byte, []byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, fmt.Errorf("diagnostic budget exhausted: %w", err)
 	}
 
-	runDebugCmd("get deployment", "get", "deployment", deploymentName, "-n", namespace, "-o", "yaml")
-	runDebugCmd("describe deployment", "describe", "deployment", deploymentName, "-n", namespace)
-	runDebugCmd("get pods (namespace)", "get", "pods", "-n", namespace, "-o", "wide")
-	runDebugCmd("featurestores", "get", FeatureStoreResourceName, "-n", namespace, "-o", "yaml")
-	runDebugCmd("events", "get", "events", "-n", namespace, "--sort-by=.lastTimestamp")
+	commandCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
 
-	podsCmd := exec.Command("kubectl", "get", "pods", "-n", namespace, "-o", "jsonpath={.items[*].metadata.name}")
-	podsOut, err := podsCmd.CombinedOutput()
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(commandCtx, "kubectl", args...)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+
+	// Keep whatever each stream wrote before the deadline fired, so a
+	// timed-out dump still prints the partial state.
+	if ctx.Err() == context.DeadlineExceeded {
+		err = fmt.Errorf("diagnostic budget exhausted")
+	} else if commandCtx.Err() == context.DeadlineExceeded {
+		err = fmt.Errorf("timed out after %s", commandTimeout)
+	}
+	return stdout.Bytes(), stderr.Bytes(), err
+}
+
+func runDiagnosticKubectl(ctx context.Context, printOutput bool, args ...string) []byte {
+	if ctx.Err() != nil {
+		fmt.Printf("\n--- kubectl %s\n(skipped: diagnostic budget exhausted after %s)\n",
+			strings.Join(args, " "), diagnosticBudget)
+		return nil
+	}
+
+	stdout, stderr, err := kubectlWithTimeout(ctx, args...)
+	fmt.Printf("\n--- kubectl %s\n", strings.Join(args, " "))
+	if printOutput {
+		if len(stdout) > 0 {
+			fmt.Printf("%s", stdout)
+			if stdout[len(stdout)-1] != '\n' {
+				fmt.Println()
+			}
+		}
+	} else {
+		fmt.Println("(output parsed but not printed)")
+	}
+	if len(stderr) > 0 {
+		fmt.Printf("[stderr]\n%s", stderr)
+		if stderr[len(stderr)-1] != '\n' {
+			fmt.Println()
+		}
+	}
 	if err != nil {
-		fmt.Printf("(failed to list pod names: %v)\n%s\n", err, string(podsOut))
-		fmt.Printf("===== END DEBUG: %s/%s =====\n\n", namespace, deploymentName)
-		return
+		fmt.Printf("(command failed: %v)\n", err)
+		return nil
 	}
-	for _, podName := range strings.Fields(string(podsOut)) {
-		if deploymentName != "" && !strings.HasPrefix(podName, deploymentName) {
-			continue
+	return stdout
+}
+
+type featureStoreRef struct {
+	Namespace string
+	Name      string
+}
+
+// remoteRegistryFeatureStore returns the FeatureStore named by
+// services.registry.remote.feastRef. The dependent FeatureStore's feast-apply
+// init container waits on that registry, so a stuck deployment needs the
+// registry namespace dumped as well. A nil result means the FeatureStore uses
+// a local registry or a hostname instead.
+func remoteRegistryFeatureStore(ctx context.Context, namespace string, featureStoreName string) *featureStoreRef {
+	out, _, err := kubectlWithTimeout(ctx, "get", FeatureStoreResourceName, featureStoreName, "-n", namespace, "-o", "json")
+	if err != nil {
+		fmt.Printf("(failed to read the FeatureStore while looking for a remote registry: %v)\n", err)
+		return nil
+	}
+
+	var featureStore feastdevv1.FeatureStore
+	if err := json.Unmarshal(out, &featureStore); err != nil {
+		fmt.Printf("(failed to parse FeatureStore while looking for a remote registry: %v)\n", err)
+		return nil
+	}
+
+	services := featureStore.Spec.Services
+	if services == nil || services.Registry == nil || services.Registry.Remote == nil ||
+		services.Registry.Remote.FeastRef == nil {
+		return nil
+	}
+	ref := services.Registry.Remote.FeastRef
+	if ref.Name == "" {
+		return nil
+	}
+	refNamespace := ref.Namespace
+	if refNamespace == "" {
+		refNamespace = namespace
+	}
+	return &featureStoreRef{Namespace: refNamespace, Name: ref.Name}
+}
+
+func featureStorePodSelector(featureStoreName string) string {
+	return featureStoreNameLabel + "=" + featureStoreName
+}
+
+// dumpFeatureStoreDeploymentDiagnostics prints what the cluster knows about a
+// FeatureStore deployment that failed to become available.
+//
+// This has to run inside the test, before Ginkgo/AfterAll teardown. The base
+// namespace is deleted in AfterAll, while the remote-registry namespace uses
+// DeferCleanup, so anything the workflow prints afterwards sees an empty
+// cluster. That is how the remote-registry timeout produced a debug dump
+// containing no Feast pods and no operator logs.
+//
+// The referenced registry is resolved before any object dumps so it cannot be
+// starved by a slow dependent namespace. Operator logs run before the pod
+// dumps, and the remote registry namespace gets its own budget before the
+// dependent namespace uses the remainder.
+//
+// Object dumps are limited to status. FeatureStore and pod specs can carry
+// literal env values, which must not be written to CI logs.
+func dumpFeatureStoreDeploymentDiagnostics(namespace string, featureStoreName string, deploymentName string) {
+	fmt.Printf("\n=== diagnostics: deployment %s/%s ===\n", namespace, deploymentName)
+
+	ctx, cancel := context.WithTimeout(context.Background(), diagnosticBudget)
+	defer cancel()
+
+	remoteRef := remoteRegistryFeatureStore(ctx, namespace, featureStoreName)
+
+	runDiagnosticKubectl(ctx, true, "get", FeatureStoreResourceName, featureStoreName, "-n", namespace,
+		"-o", "jsonpath={.status.conditions}")
+	runDiagnosticKubectl(ctx, true, "get", "deployment", deploymentName, "-n", namespace, "-o", "jsonpath={.status}")
+	runDiagnosticKubectl(ctx, true, "logs", "-n", FeastControllerNamespace,
+		"deploy/"+ControllerDeploymentName, "--tail=200")
+
+	// A FeatureStore that uses registry.remote.feastRef waits on another
+	// FeatureStore's registry, so dump that registry first. The referenced
+	// FeatureStore may also be in the same namespace under a different name.
+	if remoteRef != nil && !(remoteRef.Namespace == namespace && remoteRef.Name == featureStoreName) {
+		fmt.Printf("\n=== diagnostics: remote registry namespace %s (referenced by %s/%s) ===\n",
+			remoteRef.Namespace, namespace, featureStoreName)
+		remoteCtx, cancelRemote := context.WithTimeout(ctx, diagnosticRemoteNamespaceBudget)
+		dumpNamespaceDiagnostics(remoteCtx, remoteRef.Namespace, featureStorePodSelector(remoteRef.Name))
+		cancelRemote()
+	}
+
+	dumpNamespaceDiagnostics(ctx, namespace, featureStorePodSelector(featureStoreName))
+}
+
+// DumpDeploymentDiagnostics prints what the cluster knows about a deployment
+// that failed to become available. It is the FeatureStore-independent variant
+// used by operator and RHOAI deployment checks.
+func DumpDeploymentDiagnostics(namespace string, deploymentName string) {
+	fmt.Printf("\n=== diagnostics: deployment %s/%s ===\n", namespace, deploymentName)
+
+	ctx, cancel := context.WithTimeout(context.Background(), diagnosticBudget)
+	defer cancel()
+
+	runDiagnosticKubectl(ctx, true, "get", "deployment", deploymentName, "-n", namespace, "-o", "jsonpath={.status}")
+	runDiagnosticKubectl(ctx, true, "logs", "-n", namespace, "deploy/"+deploymentName, "--tail=200")
+
+	dumpNamespaceDiagnostics(ctx, namespace, deploymentPodSelector(ctx, namespace, deploymentName))
+}
+
+func deploymentPodSelector(ctx context.Context, namespace string, deploymentName string) string {
+	out, _, err := kubectlWithTimeout(ctx, "get", "deployment", deploymentName, "-n", namespace, "-o", "json")
+	if err != nil {
+		fmt.Printf("(failed to read deployment %s/%s while resolving its pod selector: %v)\n",
+			namespace, deploymentName, err)
+		return ""
+	}
+
+	var deployment appsv1.Deployment
+	if err := json.Unmarshal(out, &deployment); err != nil {
+		fmt.Printf("(failed to parse deployment %s/%s while resolving its pod selector: %v)\n",
+			namespace, deploymentName, err)
+		return ""
+	}
+	if deployment.Spec.Selector == nil {
+		return ""
+	}
+
+	selector, err := metav1.LabelSelectorAsSelector(deployment.Spec.Selector)
+	if err != nil {
+		fmt.Printf("(failed to convert deployment %s/%s selector: %v)\n", namespace, deploymentName, err)
+		return ""
+	}
+	return selector.String()
+}
+
+func dumpNamespaceDiagnostics(ctx context.Context, namespace string, podSelector string) {
+	if podSelector == "" {
+		fmt.Println("(skipping pod details because no pod selector was resolved)")
+	} else {
+		baseArgs := []string{"get", "pods", "-n", namespace, "-l", podSelector}
+		runDiagnosticKubectl(ctx, true, append(append([]string{}, baseArgs...), "-o", "wide")...)
+
+		podListJSON := runDiagnosticKubectl(ctx, false, append(append([]string{}, baseArgs...), "-o", "json")...)
+		if podListJSON == nil {
+			fmt.Println("(skipping pod details because the pod list failed)")
+		} else {
+			var podList corev1.PodList
+			if parseErr := json.Unmarshal(podListJSON, &podList); parseErr != nil {
+				fmt.Printf("(failed to parse pod list: %v)\n", parseErr)
+			} else {
+				for i := range podList.Items {
+					if ctx.Err() != nil {
+						fmt.Printf("\n(skipping remaining pod diagnostics: diagnostic budget exhausted after %s)\n",
+							diagnosticBudget)
+						break
+					}
+					pod := podList.Items[i]
+					runDiagnosticKubectl(ctx, true, "get", "pod", pod.Name, "-n", namespace, "-o", "jsonpath={.status}")
+					runDiagnosticKubectl(ctx, true, "logs", pod.Name, "-n", namespace,
+						"--all-containers", "--tail=100", "--ignore-errors", "--prefix")
+					for _, container := range containersWithPreviousLogs(pod) {
+						runDiagnosticKubectl(ctx, true, "logs", pod.Name, "-n", namespace, "--container", container,
+							"--tail=100", "--ignore-errors", "--prefix", "--previous")
+					}
+				}
+			}
 		}
-		runDebugCmd("describe pod "+podName, "describe", "pod", podName, "-n", namespace)
-		runDebugCmd("logs "+podName+" (current)", "logs", podName, "-n", namespace, "--all-containers=true", "--tail=200")
-		runDebugCmd("logs "+podName+" (previous)", "logs", podName, "-n", namespace, "--all-containers=true", "--previous", "--tail=200")
 	}
-	fmt.Printf("===== END DEBUG: %s/%s =====\n\n", namespace, deploymentName)
+
+	runDiagnosticKubectl(ctx, true, "get", "networkpolicies", "-n", namespace, "-o", "yaml")
+	runDiagnosticKubectl(ctx, true, "get", "events", "-n", namespace, "--sort-by=.lastTimestamp")
+}
+
+func containersWithPreviousLogs(pod corev1.Pod) []string {
+	containers := make(map[string]struct{})
+	addRestartedContainers := func(statuses []corev1.ContainerStatus) {
+		for _, status := range statuses {
+			if status.RestartCount > 0 || status.LastTerminationState.Terminated != nil {
+				containers[status.Name] = struct{}{}
+			}
+		}
+	}
+
+	addRestartedContainers(pod.Status.InitContainerStatuses)
+	addRestartedContainers(pod.Status.ContainerStatuses)
+	addRestartedContainers(pod.Status.EphemeralContainerStatuses)
+
+	names := make([]string, 0, len(containers))
+	for name := range containers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // CheckIfDeploymentExistsAndAvailable - validates if a deployment exists and also in the availability state as True.
@@ -117,7 +336,6 @@ func CheckIfDeploymentExistsAndAvailable(namespace string, deploymentName string
 	for {
 		select {
 		case <-timeoutChan:
-			dumpDeploymentDebugInfo(namespace, deploymentName)
 			return fmt.Errorf("timed out waiting for deployment %s to become available", deploymentName)
 		case <-ticker.C:
 			// Run kubectl command
@@ -349,6 +567,8 @@ func validateTheFeatureStoreCustomResource(namespace string, featureStoreName st
 		By(fmt.Sprintf("validate the feast deployment: %s is up and in availability state.", deploymentName))
 		err = CheckIfDeploymentExistsAndAvailable(namespace, deploymentName, timeout)
 		if err != nil {
+			// Capture pod state, logs and events while the namespace still exists.
+			dumpFeatureStoreDeploymentDiagnostics(namespace, featureStoreName, deploymentName)
 			if reconcileErr := checkFeatureStoreReconcileError(namespace, featureStoreName); reconcileErr != nil {
 				Fail(fmt.Sprintf(
 					"Deployment %s not available due to FeatureStore reconciliation error: %v",
@@ -535,6 +755,9 @@ func DeployOperatorFromCode(testDir string, skipBuilds bool) {
 
 	By("Validating that the controller-manager deployment is in available state")
 	err := CheckIfDeploymentExistsAndAvailable(FeastControllerNamespace, ControllerDeploymentName, Timeout)
+	if err != nil {
+		DumpDeploymentDiagnostics(FeastControllerNamespace, ControllerDeploymentName)
+	}
 	Expect(err).ToNot(HaveOccurred(), fmt.Sprintf(
 		"Deployment %s is not available but expected to be available. \nError: %v\n",
 		ControllerDeploymentName, err,
@@ -572,6 +795,9 @@ func DeployPreviousVersionOperator() {
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 
 	err = CheckIfDeploymentExistsAndAvailable(FeastControllerNamespace, ControllerDeploymentName, Timeout)
+	if err != nil {
+		DumpDeploymentDiagnostics(FeastControllerNamespace, ControllerDeploymentName)
+	}
 	Expect(err).ToNot(HaveOccurred(), fmt.Sprintf(
 		"Deployment %s is not available but expected to be available. \nError: %v\n",
 		ControllerDeploymentName, err,
@@ -742,6 +968,9 @@ func CreateAndVerifyJobFromCron(namespace, cronName, jobName, testDir string, ex
 func checkDeployment(namespace, name string) {
 	By(fmt.Sprintf("Waiting for %s deployment to become available", name))
 	err := CheckIfDeploymentExistsAndAvailable(namespace, name, 2*Timeout)
+	if err != nil {
+		DumpDeploymentDiagnostics(namespace, name)
+	}
 	Expect(err).ToNot(HaveOccurred(), fmt.Sprintf(
 		"Deployment %s is not available but expected to be.\nError: %v", name, err,
 	))
