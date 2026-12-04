@@ -545,11 +545,6 @@ def search_bad(ctx: ScenarioContext) -> Response:
     return ctx.client.get(f"/v1/{PROJECT}/search?sort_by=match_score")
 
 
-# Collection rename and asset move are in the yaml. Feast does not mount
-# them. The instance tests still call the URLs and fail until the routes
-# exist — do not skip or xfail.
-
-
 @scenario("/v1/{project}/namespaces/{collection}/rename", "post", "200")
 def rename_collection(ctx: ScenarioContext) -> Response:
     ctx.ensure_collection()
@@ -562,11 +557,10 @@ def rename_collection(ctx: ScenarioContext) -> Response:
 
 @scenario("/v1/{project}/namespaces/{collection}/rename", "post", "400")
 def rename_collection_bad(ctx: ScenarioContext) -> Response:
-    ctx.ensure_collection()
     return ctx.call(
         "post",
-        f"/v1/{PROJECT}/namespaces/{COLLECTION}/rename",
-        json={"newNamespace": []},
+        f"/v1/{PROJECT}/namespaces/{DEFAULT_COLLECTION}/rename",
+        json={"newNamespace": [DEST_COLLECTION]},
     )
 
 
@@ -609,7 +603,7 @@ def move_asset_bad(ctx: ScenarioContext) -> Response:
     return ctx.call(
         "post",
         f"/v1/{PROJECT}/namespaces/{COLLECTION}/assets/{VOLUME}/move",
-        json={"destinationNamespace": []},
+        json={"destinationNamespace": [COLLECTION]},
     )
 
 

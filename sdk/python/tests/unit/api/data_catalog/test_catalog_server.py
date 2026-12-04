@@ -139,6 +139,13 @@ def test_connection_ref_openapi_schema(sql_repo_config, monkeypatch):
         openapi["paths"]["/v1/{project}/search"]["get"]["operationId"]
         == "searchDataRegistry"
     )
+    move_asset = openapi["paths"][
+        "/v1/{project}/namespaces/{collection}/assets/{asset}/move"
+    ]["post"]
+    assert (
+        move_asset["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+        == "#/components/schemas/MovedAssetResponse"
+    )
     connection_assets = openapi["paths"][
         "/v1/{project}/connections/{source}/{connection_id}/assets"
     ]["get"]

@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - "sdk/python/feast/api/data_catalog/**"
+      - "sdk/python/feast/api/registry/rest/rest_registry_server.py"
       - "sdk/python/feast/api/registry/rest/data_catalog_integration.py"
       - "sdk/python/feast/api/registry/rest/data_catalog_openapi_contract.py"
       - "sdk/python/tests/unit/api/data_catalog/test_openapi_contract.py"
@@ -18,6 +19,7 @@ on:
     branches: [master]
     paths:
       - "sdk/python/feast/api/data_catalog/**"
+      - "sdk/python/feast/api/registry/rest/rest_registry_server.py"
       - "sdk/python/feast/api/registry/rest/data_catalog_integration.py"
       - "sdk/python/feast/api/registry/rest/data_catalog_openapi_contract.py"
       - "sdk/python/tests/unit/api/data_catalog/test_openapi_contract.py"
@@ -57,6 +59,7 @@ jobs:
           export PYTHONPATH="${{ github.workspace }}/sdk/python:${PYTHONPATH}"
           uv run --no-sync python -m feast.api.registry.rest.data_catalog_openapi_contract
       - name: Validate catalog HTTP bodies against the contract yaml
+        if: success() || failure()
         run: |
           export PYTHONPATH="${{ github.workspace }}/sdk/python:${PYTHONPATH}"
           uv run --no-sync python -m pytest -m data_registry_contract \
