@@ -135,7 +135,7 @@ redis = [
 ]
 singlestore = ["singlestoredb<1.8.0"]
 snowflake = [
-    "snowflake-connector-python[pandas]>=4.0.0,<5",
+    "snowflake-connector-python[pandas]>=4.8.1,<5",
 ]
 sqlite_vec = ["sqlite-vec==v0.1.6"]
 mcp = ["fastapi_mcp>=0.4.0"]

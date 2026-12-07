@@ -90,7 +90,7 @@ AWS_REQUIRED = ["boto3==1.38.27", "fsspec>=2026.6.0", "aiobotocore>2,<3"]
 KUBERNETES_REQUIRED = ["kubernetes"]
 
 SNOWFLAKE_REQUIRED = [
-    "snowflake-connector-python[pandas]>=4.0.0,<5",
+    "snowflake-connector-python[pandas]>=4.8.1,<5",
 ]
 
 SPARK_REQUIRED = [
