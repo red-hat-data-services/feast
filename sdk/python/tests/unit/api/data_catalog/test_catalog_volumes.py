@@ -173,16 +173,22 @@ def test_resource_name_validation(name, sqlite_registry):
     assert response.status_code == 400
 
 
-def test_display_name_max_length_and_null_update(sqlite_registry):
+def test_display_name_validation(sqlite_registry):
     client = _client(sqlite_registry)
     _ensure_collection(client)
     assert _create_volume(client, display_name="a" * 251).status_code == 400
+    assert _create_volume(client, display_name=" \t\n").status_code == 400
     assert _create_volume(client).status_code == 200
-    response = client.patch(
+    null_response = client.patch(
         f"/v1/{NS}/namespaces/{COL}/volumes/{VOL}",
         json={"display_name": None},
     )
-    assert response.status_code == 400
+    assert null_response.status_code == 400
+    whitespace_response = client.patch(
+        f"/v1/{NS}/namespaces/{COL}/volumes/{VOL}",
+        json={"display_name": " \t\n"},
+    )
+    assert whitespace_response.status_code == 400
 
 
 def test_create_in_default_without_namespace_post(sqlite_registry):

@@ -531,6 +531,7 @@ def _asset_response_fields(
 
 class _CatalogAssetCommonFields(TypedDict):
     name: str
+    display_name: str
     asset_type: Literal["table", "volume"]
     uuid: uuid.UUID
     format: str
@@ -566,6 +567,7 @@ def _catalog_asset_common_fields(
         raise ServiceFailureException("asset has invalid uuid") from exc
     return {
         "name": unscoped_name(dataset.name),
+        "display_name": tags.get(DISPLAY_NAME_TAG) or unscoped_name(dataset.name),
         "asset_type": asset_type,
         "uuid": asset_uuid,
         "format": format_value,

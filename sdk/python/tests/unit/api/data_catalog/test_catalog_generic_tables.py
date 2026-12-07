@@ -182,6 +182,31 @@ def test_table_display_name_create_list_and_update(sqlite_registry):
     assert updated.json()["display_name"] == "Claims (curated)"
 
 
+def test_table_display_name_rejects_whitespace(sqlite_registry):
+    client = _client(sqlite_registry)
+    _ensure_collection(client)
+    created = client.post(
+        f"/v1/{NS}/namespaces/{COL}/generic-tables",
+        json={"name": PARQUET, "display_name": " \t\n", "format": "parquet"},
+        headers=AUTH,
+    )
+    assert created.status_code == 400
+
+    assert (
+        client.post(
+            f"/v1/{NS}/namespaces/{COL}/generic-tables",
+            json={"name": PARQUET, "format": "parquet"},
+            headers=AUTH,
+        ).status_code
+        == 201
+    )
+    updated = client.patch(
+        f"/v1/{NS}/namespaces/{COL}/generic-tables/{PARQUET}",
+        json={"display_name": " \t\n"},
+    )
+    assert updated.status_code == 400
+
+
 def test_legacy_table_falls_back_to_resource_name(sqlite_registry):
     client = _client(sqlite_registry)
     _ensure_collection(client)

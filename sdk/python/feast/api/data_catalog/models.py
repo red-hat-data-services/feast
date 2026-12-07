@@ -20,6 +20,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 
 class IcebergError(BaseModel):
@@ -178,9 +179,14 @@ DisplayName = Annotated[
     Field(
         min_length=1,
         max_length=250,
-        description="Human-readable data asset name.",
+        pattern=r"\S",
+        description=(
+            "Human-readable data asset name. Must contain at least one "
+            "non-whitespace character."
+        ),
     ),
 ]
+OmittableDisplayName = DisplayName | SkipJsonSchema[None]
 
 
 class CreateVolumeRequest(BaseModel):
@@ -204,7 +210,7 @@ class CreateVolumeRequest(BaseModel):
 class UpdateVolumeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    display_name: DisplayName | None = None
+    display_name: OmittableDisplayName = Field(default_factory=lambda: None)
     description: str | None = None
     format: UnstructuredFormat | None = None
     storage_location: str | None = None
@@ -249,7 +255,7 @@ class CreateGenericTableRequest(BaseModel):
 class UpdateGenericTableRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    display_name: DisplayName | None = None
+    display_name: OmittableDisplayName = Field(default_factory=lambda: None)
     description: str | None = None
     format: StructuredFormat | None = None
     storage_location: str | None = None
@@ -317,6 +323,7 @@ class ConnectionAssetSummary(BaseModel):
 
     uuid: UUID
     name: str
+    display_name: str
     description: str | None = None
     owner: str
     asset_type: Literal["table", "volume"]
