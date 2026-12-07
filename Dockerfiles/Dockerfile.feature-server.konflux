@@ -50,23 +50,22 @@ FROM registry.access.redhat.com/ubi9/python-312-minimal:9.9@sha256:612eb994cd425
 USER 0
 
 # Runtime shared libraries required by compiled Python extensions:
-#   libpq    - psycopg[c] C extension is compiled from source in the builder
-#              and links the system libpq at runtime
-#   openblas - ppc64le only: the RHAI-built numpy wheel for Power links the
-#              system OpenBLAS (libopenblasp.so.0). On x86_64/aarch64 the
-#              manylinux numpy and faiss-cpu wheels bundle their own OpenBLAS.
+#   libpq - psycopg[c] C extension is compiled from source in the builder
+#           and links the system libpq at runtime
 # libicu is intentionally NOT installed: the pyarrow wheels statically link
 # Arrow's ICU dependency (manylinux policy forbids ICU deps; verified on the
 # ppc64le IBM/RHAI-built wheels as well), so no wheel needs system ICU.
+# openblas is intentionally NOT installed on any arch: every numpy/faiss-cpu
+# wheel in use bundles its own OpenBLAS (numpy.libs/ / faiss_cpu.libs/ on
+# x86_64/aarch64; the ppc64le numpy manylinux wheel from the IBM index bundles
+# it as well - do NOT switch ppc64le numpy back to the RHAI index wheel, which
+# links libopenblasp.so.0, a pthread variant that no UBI9 appstream RPM
+# provides).
 # git IS required in the runtime image: the feast-operator uses this image
 # for its init container, which clones the feature repo (git clone, and
 # optionally `feast apply`) at pod startup - see setInitContainer() in
 # infra/feast-operator/internal/controller/services/services.go.
-RUN if [ "$(uname -m)" = "ppc64le" ]; then \
-        microdnf install -y git libpq openblas && microdnf clean all; \
-    else \
-        microdnf install -y git libpq && microdnf clean all; \
-    fi
+RUN microdnf install -y git libpq && microdnf clean all
 
 # Copy installed Python packages and entry-point scripts from builder
 COPY --from=builder /opt/app-root/lib /opt/app-root/lib

@@ -5,7 +5,6 @@
 packages:
   - git
   - libpq
-  - openblas
 
 arches:
   - x86_64

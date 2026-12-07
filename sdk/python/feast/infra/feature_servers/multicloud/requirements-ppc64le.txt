@@ -29,3 +29,12 @@ ujson==5.11.0+ppc64le1 \
 
 re2==20220401+ppc64le1 \
     --hash=sha256:5162c131eebe95c7050cf3a25fb3e66ad411d0ceb3feb848aedea9b0c70eb1ab
+
+# numpy must come from this (IBM) index rather than the RHAI index: the
+# RHAI-built linux_ppc64le numpy links the system pthread OpenBLAS
+# (libopenblasp.so.0), which no UBI9 appstream RPM provides (openblas only
+# ships the serial libopenblas.so.0 and openmp libopenblaso.so.0 variants).
+# This manylinux wheel bundles its own OpenBLAS in numpy.libs/, like the
+# x86_64/aarch64 wheels do, so no system OpenBLAS is needed at runtime.
+numpy==2.5.2 \
+    --hash=sha256:615f29b185331b416606951f588f57bcee1fabb1b63f6965fc873ba3d217e9aa
