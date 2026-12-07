@@ -5,6 +5,7 @@
 packages:
   - git
   - libpq
+  - libatomic
 
 arches:
   - x86_64
