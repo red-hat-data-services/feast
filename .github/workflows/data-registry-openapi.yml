@@ -14,6 +14,7 @@ on:
       - "sdk/python/tests/unit/api/data_catalog/test_openapi_contract.py"
       - "sdk/python/tests/unit/api/data_catalog/test_contract_instances.py"
       - "sdk/python/tests/unit/api/data_catalog/contract_scenarios.py"
+      - "sdk/python/tests/unit/api/data_catalog/conftest.py"
       - ".github/workflows/data-registry-openapi.yml"
   push:
     branches: [master]
@@ -25,6 +26,7 @@ on:
       - "sdk/python/tests/unit/api/data_catalog/test_openapi_contract.py"
       - "sdk/python/tests/unit/api/data_catalog/test_contract_instances.py"
       - "sdk/python/tests/unit/api/data_catalog/contract_scenarios.py"
+      - "sdk/python/tests/unit/api/data_catalog/conftest.py"
       - ".github/workflows/data-registry-openapi.yml"
 
 permissions:

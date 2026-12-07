@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -135,7 +136,7 @@ class ScenarioContext:
         )
 
 
-def make_context(tmp_path) -> ScenarioContext:
+def make_context(tmp_path: Path) -> ScenarioContext:
     registry_path = tmp_path / "registry.db"
     config = RepoConfig.model_validate(
         {

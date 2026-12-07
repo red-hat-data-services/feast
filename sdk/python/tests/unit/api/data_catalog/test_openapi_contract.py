@@ -12,6 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from pathlib import Path
+from typing import Any
+
+from pytest import MonkeyPatch
+
 from feast.api.registry.rest.data_catalog_openapi_contract import (
     body_required,
     compare_catalog_openapi,
@@ -22,11 +27,15 @@ from feast.api.registry.rest.data_catalog_openapi_contract import (
 )
 
 
-def _spec(paths, schemas=None):
+def _spec(
+    paths: dict[str, Any], schemas: dict[str, Any] | None = None
+) -> dict[str, Any]:
     return {"paths": paths, "components": {"schemas": schemas or {}}}
 
 
-def test_pin_defaults_are_overridable(monkeypatch, tmp_path):
+def test_pin_defaults_are_overridable(
+    monkeypatch: MonkeyPatch, tmp_path: Path
+) -> None:
     pin_file = tmp_path / "contract_pin.yaml"
     pin_file.write_text(
         "repository: opendatahub-io/data-registry\n"

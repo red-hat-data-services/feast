@@ -190,8 +190,10 @@ def list_yaml_cases(spec: dict[str, Any]) -> list[tuple[str, str, str]]:
     return cases
 
 
-def operations(spec: dict[str, Any], catalog_only: bool) -> dict[tuple[str, str], dict]:
-    found: dict[tuple[str, str], dict] = {}
+def operations(
+    spec: dict[str, Any], catalog_only: bool
+) -> dict[tuple[str, str], dict[str, Any]]:
+    found: dict[tuple[str, str], dict[str, Any]] = {}
     for path, item in (spec.get("paths") or {}).items():
         if catalog_only and not is_catalog_path(path):
             continue

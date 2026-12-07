@@ -30,6 +30,8 @@ from typing import Any
 
 import jsonschema
 import pytest
+from pytest import MonkeyPatch
+from starlette.responses import Response
 
 from feast.api.registry.rest.data_catalog_openapi_contract import (
     fetch_contract_yaml,
@@ -103,7 +105,7 @@ def _response_entry(
     return _deref(spec, entry)
 
 
-def _unmounted_route(response) -> bool:
+def _unmounted_route(response: Response) -> bool:
     """FastAPI 404 ``{"detail": "Not Found"}`` means the path is not in Feast."""
     if response.status_code != 404:
         return False
@@ -158,8 +160,8 @@ def test_scenario_registry_covers_yaml(contract_spec: dict[str, Any]) -> None:
 def test_contract_instance(
     contract_case: tuple[str, str, str],
     contract_spec: dict[str, Any],
-    tmp_path,
-    monkeypatch,
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     path, method, status = contract_case
     scenario = SCENARIOS.get((path, method, status))

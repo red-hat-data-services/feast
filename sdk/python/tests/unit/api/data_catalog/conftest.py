@@ -23,8 +23,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 
-def pytest_ignore_collect(collection_path: Path, config) -> bool | None:
+
+def pytest_ignore_collect(
+    collection_path: Path, config: pytest.Config
+) -> bool | None:
     name = getattr(collection_path, "name", None) or getattr(
         collection_path, "basename", ""
     )
