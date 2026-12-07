@@ -77,8 +77,9 @@ param_value() {
     found && /value:/ {
       sub(/^[[:space:]]*value:[[:space:]]*/, "")
       sub(/[[:space:]]+$/, "")
-      gsub(/^"|"$/, "")
-      gsub(/^\047|\047$/, "")
+      if ($0 ~ /^".*"$/ || $0 ~ /^\047.*\047$/) {
+        $0 = substr($0, 2, length($0) - 2)
+      }
       print
       exit
     }
