@@ -63,6 +63,7 @@ REQUIRED = [
     "pyjwt>=2.15.1",
     "cryptography>=46.0.7,<47",
     "aiohttp>=3.14.5",
+    "certifi>=2026.10.18",
     "python-multipart>=0.0.22",
     "pyOpenSSL>=26.0.0",
     "idna>=3.10",
