@@ -74,7 +74,14 @@ require_cmd() {
 param_value() {
   awk -v key="$2" '
     $0 ~ "- name: " key "$" { found = 1; next }
-    found && /value:/ { sub(/^[[:space:]]*value:[[:space:]]*/, ""); print; exit }
+    found && /value:/ {
+      sub(/^[[:space:]]*value:[[:space:]]*/, "")
+      sub(/[[:space:]]+$/, "")
+      gsub(/^"|"$/, "")
+      gsub(/^\047|\047$/, "")
+      print
+      exit
+    }
   ' "$1"
 }
 
