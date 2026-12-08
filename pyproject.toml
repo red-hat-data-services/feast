@@ -152,7 +152,7 @@ ci = [
     "grpcio-tools>=1.56.2,<=1.62.3",
     "grpcio-testing>=1.56.2,<=1.62.3",
     # FastAPI does not correctly pull starlette dependency on httpx see thread(https://github.com/tiangolo/fastapi/issues/5656).
-    "httpx>=0.28.1,<1",
+    "httpx>=0.29.0,<1",
     "minio==7.2.11",
     "mock==2.0.0",
     "moto<5,!=5.2.0,!=5.2.1,!=5.2.2,!=5.2.3,!=5.2.4",  # CVE-2026-124501: affected 5.2.0-5.2.4
