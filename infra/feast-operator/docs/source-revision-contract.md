@@ -96,21 +96,37 @@ Run these against the release candidate (e.g. `rhoai-3.7-ea.N` / GA):
 5. **Nightly:** the floating `rhoai-3.7` tag moves with every push. Repeat
    steps 1–3 against the nightly bundle/chart output, comparing the image
    digest actually referenced in the processed chart (not just the tag).
+   The nightly workflow `.github/workflows/fs-revision-drift-check.yml`
+   automates the tag-vs-marker comparison and files a `revision-drift`
+   issue when they differ.
 
 ## Known gaps (tracked as follow-ups, not a parallel pipeline)
 
-- No automated gate compares the deployed image's `git.commit` label against
+- No **blocking** gate compares the deployed image's `git.commit` label against
   the vendored `.manifest-source-commit` — the equivalent of the platform's
   `bundle-processor.py --operator-image-ref` drift check does not exist for
-  the vendored-manifest path. Until it lands, the checks above are manual.
+  the vendored-manifest path. A non-blocking nightly companion runs in this
+  repository (`.github/workflows/fs-revision-drift-check.yml`): it compares
+  both revisions and opens/updates a `revision-drift` GitHub issue when they
+  differ, but it does not fail any pipeline. The blocking gate is tracked in
+  RHAI-139123.
 - The provenance markers (`.manifest-source-commit`, `.manifest-content-sha256`)
   are produced by `get-manifests.sh` but nothing in CI or the release pipeline
-  consumes them.
-- The `rhoai` overlay's `params.env` carries upstream `quay.io/feastdev/...`
-  defaults; the downstream digest is injected by the platform image-param
-  mapping (`RELATED_IMAGE_ODH_FEAST_OPERATOR_IMAGE`). The
-  `odh-feast-operator-rhel9` entry in RHOAI-Build-Config's bundle-processor
-  repo mappings must be kept in sync.
+  consumes them (the nightly workflow above is the first consumer).
+- Related images: in this repository the `rhoai` overlay pins the downstream
+  operator image by digest (`quay.io/opendatahub/feast-operator@sha256:…`,
+  required because the overlay passes the ODH-only `--metrics-cert-path`
+  flag), but `RELATED_IMAGE_FEATURE_SERVER` still defaults to the upstream
+  `quay.io/feastdev/feature-server` tag. At deploy time the platform
+  substitutes both via the image-param mapping
+  (`RELATED_IMAGE_FEAST_OPERATOR` → `RELATED_IMAGE_ODH_FEAST_OPERATOR_IMAGE`,
+  `RELATED_IMAGE_FEATURE_SERVER` → `RELATED_IMAGE_ODH_FEATURE_SERVER_IMAGE`),
+  whose digests are pinned by RHOAI-Build-Config — the
+  `odh-feast-operator-rhel9` / `odh-feature-server-rhel9` entries in the
+  bundle-processor repo mappings must be kept in sync. The vendored copy in
+  feast-module-operator can lag these in-repo pins (it carried upstream
+  `0.67.0` defaults after the repo had moved to digest pins), which the
+  provenance markers and the drift check above make visible.
 - The `rhai-on-openshift-chart` (chartgen) embeds the feastoperator component;
   its rendered manifests must be regenerated whenever the vendored manifests
   change.
@@ -121,5 +137,6 @@ Run these against the release candidate (e.g. `rhoai-3.7-ea.N` / GA):
   (catalog pin), vendored manifests pinned to `bc948a0e`
   (`get-manifests.sh` at feast-module-operator `20505d83`).
 - **rhoai-3.7 line (post-EA1)**: vendored manifests advanced to `d07943c3`
-  while the floating image tag tracks branch HEAD; the contract holds only if
-  both are re-validated (or re-synced) together at the next pin.
+  while the operator image tag tracks branch HEAD — the nightly drift check
+  currently reports this as drift (expected until the next release pin
+  re-syncs both sides together).
