@@ -187,6 +187,7 @@ ci = [
     "types-requests<2.31.0",
     "types-setuptools",
     "types-tabulate",
+    "soupsieve>=3.0",  # CVE-2026-126191: ReDoS in selector compilation fixed in 3.0
     "feast[aws, azure, cassandra, clickhouse, couchbase, delta, docling, duckdb, elasticsearch, faiss, gcp, ge, go, grpcio, hazelcast, hbase, ibis, ikv, image, k8s, mcp, milvus, mssql, mysql, opentelemetry, spark, trino, postgres, pytorch, qdrant, ray, redis, singlestore, snowflake, sqlite_vec]"
 ]
 nlp = ["feast[docling, image, milvus, pytorch, rag]"]
