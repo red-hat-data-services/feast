@@ -33,9 +33,7 @@ def _spec(
     return {"paths": paths, "components": {"schemas": schemas or {}}}
 
 
-def test_pin_defaults_are_overridable(
-    monkeypatch: MonkeyPatch, tmp_path: Path
-) -> None:
+def test_pin_defaults_are_overridable(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:
     pin_file = tmp_path / "contract_pin.yaml"
     pin_file.write_text(
         "repository: opendatahub-io/data-registry\n"
