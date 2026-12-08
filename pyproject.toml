@@ -190,7 +190,7 @@ ci = [
     "grpcio-tools>=1.56.2,<=1.81.1",
     "grpcio-testing>=1.56.2,<=1.81.1",
     # FastAPI does not correctly pull starlette dependency on httpx see thread(https://github.com/tiangolo/fastapi/issues/5656).
-    "httpx>=0.28.0,<1",
+    "httpx>=0.29.0,<1",
     "mistune>=3.4.0",
     "mock==2.0.0",
     "pyasn1>=0.6.5",
