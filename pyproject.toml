@@ -40,7 +40,7 @@ dependencies = [
     "starlette>=1.0.1",
     "uvicorn[standard]>=0.30.6",
     "uvicorn-worker",
-    "gunicorn; platform_system != 'Windows'",
+    "gunicorn>=26.2.1; platform_system != 'Windows'",
     "dask[dataframe]>=2024.2.1",
     "prometheus_client>=0.20.0,<0.25.0",
     "psutil",

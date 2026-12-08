@@ -325,8 +325,8 @@ grpcio-reflection==1.83.0 \
 grpcio-status==1.83.0 \
     --hash=sha256:23eed8d909d809548be28b48b64467331671a8fff4aa0d5d8cdd4aee4b5513d6
     # via google-api-core
-gunicorn==26.0.0 \
-    --hash=sha256:4a51cbf982609cea6a9689aa162d23e9ef7b1a9950aa74425b76cfee5862e8c8
+gunicorn==27.0.1 \
+    --hash=sha256:2471cc2de1d432fa476bf9b92bb9bd8aace5e0d9dceca0c832248a086770e5d1
     # via
     #   feast
     #   uvicorn-worker
@@ -344,8 +344,8 @@ hiredis==3.4.1 \
 httpcore==1.0.9 \
     --hash=sha256:b59e28c75717c4fcae87682302106837ff0b75ed1c598445cf21e50068bea322
     # via httpx
-httpx==0.28.1 \
-    --hash=sha256:be1d92ea099c115bb7171e2efc5f89a2269886f986c9185144861c675e116220
+httpx==0.29.0 \
+    --hash=sha256:fd6b01b0e100daa0fcf6917576b427ba0684d1d08702e96ab709a9d4412dcba4
     # via
     #   fastapi-mcp
     #   fastmcp-slim
