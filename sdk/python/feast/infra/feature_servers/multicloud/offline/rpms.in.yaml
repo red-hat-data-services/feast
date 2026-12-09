@@ -5,7 +5,11 @@
 packages:
   - git
   - libpq
-  - libatomic
+  - name: libatomic
+    arches:
+      only:
+        - aarch64
+        - ppc64le
 
 arches:
   - x86_64

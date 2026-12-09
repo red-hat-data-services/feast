@@ -53,8 +53,7 @@ USER 0
 #   libpq - psycopg[c] C extension is compiled from source in the builder
 #           and links the system libpq at runtime
 #   libatomic - ppc64le pyarrow (libarrow/libparquet) links libatomic.so.1
-#               for 16-byte atomics; it was previously pulled in transitively
-#               by gcc, which no longer ships in the runtime stage
+#               It is installed on ppc64le and aarch64, but not x86_64.
 # libicu is intentionally NOT installed: the pyarrow wheels statically link
 # Arrow's ICU dependency (manylinux policy forbids ICU deps; verified on the
 # ppc64le IBM/RHAI-built wheels as well), so no wheel needs system ICU.
@@ -64,14 +63,15 @@ USER 0
 # it as well - do NOT switch ppc64le numpy back to the RHAI index wheel, which
 # links libopenblasp.so.0, a pthread variant that no UBI9 appstream RPM
 # provides).
-#   libatomic - ppc64le pyarrow (libarrow/libparquet) links libatomic.so.1
-#               for 16-byte atomics; it was previously pulled in transitively
-#               by gcc, which no longer ships in the runtime stage
 # git IS required in the runtime image: the feast-operator uses this image
 # for its init container, which clones the feature repo (git clone, and
 # optionally `feast apply`) at pod startup - see setInitContainer() in
 # infra/feast-operator/internal/controller/services/services.go.
-RUN microdnf install -y git libpq libatomic && microdnf clean all
+RUN microdnf install -y git libpq && \
+    case "$(uname -m)" in \
+        ppc64le|aarch64) microdnf install -y libatomic ;; \
+    esac && \
+    microdnf clean all
 
 # Copy installed Python packages and entry-point scripts from builder
 COPY --from=builder /opt/app-root/lib /opt/app-root/lib
