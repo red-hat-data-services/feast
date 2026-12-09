@@ -3,9 +3,6 @@
 duckdb==1.5.5 \
     --hash=sha256:fa493e9ac42d0454c56551178c19498a853461d8983a85324a6c4c3d1885f20c
 
-numpy==2.5.2 \
-    --hash=sha256:cab74506039b7a7645f200524ee01e934b96e596769b96ad455ebfcc0dc2d4e6
-
 httptools==0.8.0 \
     --hash=sha256:5ae4f88b01f6bf2d19f1a15ac9a99bbc9465e79df9707e1f2ef9322aee98dbaa
 

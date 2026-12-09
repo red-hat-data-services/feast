@@ -4,12 +4,12 @@
 # stageNum is 1-based: 1 = builder (python-312), 2 = runtime (python-312-minimal).
 packages:
   - git
-  - libicu
   - libpq
-  - python3.12-devel
-  - postgresql-devel
-  - gcc
-  - openblas-devel
+  - name: libatomic
+    arches:
+      only:
+        - aarch64
+        - ppc64le
 
 arches:
   - x86_64
