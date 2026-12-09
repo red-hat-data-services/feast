@@ -15,8 +15,12 @@ name: Feature Store revision drift check
 #               -> fallback: COMMIT_SHA pinned in hack/scripts/get-manifests.sh
 #
 # On drift this workflow does NOT fail the build — it opens or updates a
-# GitHub issue labeled "revision-drift" and writes the job summary, so release
-# owners get notified. The blocking gate is tracked in RHAI-139123.
+# GitHub issue labeled "revision-drift" (cc @red-hat-data-services/feature-store-maintainers)
+# and writes the job summary, so release owners and maintainers get notified.
+# If the run itself fails (infra error, unknown comparison result), the same
+# issue thread gets a failure comment via the "Notify on workflow failure"
+# step, since scheduled-workflow failure emails only reach the workflow's
+# last editor. The blocking gate is tracked in RHAI-139123.
 
 on:
   schedule:
@@ -92,12 +96,38 @@ jobs:
 
           ${REPORT}
 
+          cc @red-hat-data-services/feature-store-maintainers
+
           Runbook: \`infra/feast-operator/docs/source-revision-contract.md\` · Follow-up: RHAI-139123 · Workflow: \`.github/workflows/fs-revision-drift-check.yml\`"
           if [ -n "$ISSUE_URL" ]; then
             gh issue comment "$ISSUE_URL" --repo "$GITHUB_REPOSITORY" --body "$BODY"
           else
             gh issue create --repo "$GITHUB_REPOSITORY" \
               --title "$TITLE" --label "$LABELS" --body "$BODY"
+          fi
+
+      - name: Notify on workflow failure (GitHub issue)
+        # Distinct from drift: the run itself errored, so the comparison
+        # result is unknown. Surface it in the same monitored thread.
+        if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          LABELS="revision-drift,Feature-Store"
+          BODY="@red-hat-data-services/feature-store-maintainers the Feature Store revision drift check **failed to run** (\`$(date -u +%Y-%m-%dT%H:%MZ)\`): ${RUN_URL}
+
+          The comparison result is unknown until this is fixed — please check the Actions log. Scheduled-workflow failure emails only reach the last editor of the workflow file, so this issue comment is the reliable notification channel.
+
+          Runbook: \`infra/feast-operator/docs/source-revision-contract.md\` · Workflow: \`.github/workflows/fs-revision-drift-check.yml\`"
+          ISSUE_URL=$(gh issue list --repo "$GITHUB_REPOSITORY" \
+            --label revision-drift --state open --json url --jq '.[0].url' || true)
+          if [ -n "$ISSUE_URL" ]; then
+            gh issue comment "$ISSUE_URL" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "[revision-drift] Feast operator revision drift check needs attention" \
+              --label "$LABELS" --body "$BODY"
           fi
 
       - name: Job summary
