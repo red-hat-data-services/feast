@@ -73,6 +73,13 @@ lint-python: ## Lint Python code
 	uv run ruff format --check sdk/python/feast/ sdk/python/tests/
 	uv run bash -c "cd sdk/python && mypy feast"
 
+test-data-registry-openapi: ## Compare Feast catalog OpenAPI to the pinned Data Registry contract
+	PYTHONPATH=$(ROOT_DIR)/sdk/python DATA_REGISTRY_ENABLED=true \
+		uv run --no-sync python -m feast.api.registry.rest.data_catalog_openapi_contract
+	PYTHONPATH=$(ROOT_DIR)/sdk/python DATA_REGISTRY_ENABLED=true \
+		uv run --no-sync python -m pytest -m data_registry_contract \
+		sdk/python/tests/unit/api/data_catalog/test_contract_instances.py
+
 # New combined target
 precommit-check: format-python lint-python ## Run all precommit checks
 	@echo "✅ All precommit checks passed"
@@ -175,6 +182,8 @@ benchmark-python-local: ## Run integration + benchmark tests for Python (local d
 test-python-unit: ## Run Python unit tests (use pattern=<pattern> to filter tests, e.g., pattern=milvus, pattern=test_online_retrieval.py, pattern=test_online_retrieval.py::test_get_online_features_milvus)
 	# --no-sync: CI installs via hashed uv pip sync first; re-sync can downgrade protobuf.
 	uv run --no-sync python -m pytest -n 8 --color=yes $(if $(pattern),-k "$(pattern)") \
+		-m "not data_registry_contract" \
+		--ignore=sdk/python/tests/unit/api/data_catalog/test_contract_instances.py \
 		--cov=feast \
 		--cov-report=xml \
 		--cov-report=term-missing \
@@ -190,7 +199,8 @@ test-python-unit-mcp: ## Run unit tests for the standalone `feast mcp` server
 
 # Fast unit tests only
 test-python-unit-fast: ## Run fast unit tests only (no external dependencies)
-	uv run python -m pytest sdk/python/tests/unit -n auto -x --tb=short
+	uv run python -m pytest sdk/python/tests/unit -n auto -x --tb=short \
+		--ignore=sdk/python/tests/unit/api/data_catalog/test_contract_instances.py
 
 # Changed files only (requires pytest-testmon)
 test-python-changed: ## Run tests for changed files only

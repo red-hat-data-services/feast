@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 
 class IcebergError(BaseModel):
@@ -266,6 +266,10 @@ AssetResponse = Annotated[
     StructuredAssetResponse | UnstructuredAssetResponse,
     Field(discriminator="asset_type"),
 ]
+
+
+class MovedAssetResponse(RootModel[AssetResponse]):
+    """Asset after a successful move. A table or a volume, matching read shapes."""
 
 
 class ConnectionAssetSummary(BaseModel):
