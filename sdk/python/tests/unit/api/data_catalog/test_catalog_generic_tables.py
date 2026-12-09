@@ -743,3 +743,32 @@ def test_pii_enum_invalid_on_create(sqlite_registry):
         headers=AUTH,
     )
     assert created.status_code == 400
+
+
+def test_patch_preserves_uuid_and_replace_cannot_drop_or_change_it(sqlite_registry):
+    from feast.api.data_catalog.catalog_assets import replace_catalog_dataset
+    from feast.api.data_catalog.errors import ServiceFailureException
+
+    client = _client(sqlite_registry)
+    _ensure_collection(client)
+    created = client.post(
+        f"/v1/{NS}/namespaces/{COL}/generic-tables",
+        json={"name": PARQUET, "format": "parquet"},
+        headers=AUTH,
+    ).json()
+    patched = client.patch(
+        f"/v1/{NS}/namespaces/{COL}/generic-tables/{PARQUET}",
+        json={"description": "updated"},
+        headers=AUTH,
+    ).json()
+    assert patched["uuid"] == created["uuid"]
+
+    name = scoped_name(NS, COL, PARQUET)
+    for bad_tags in (None, {"uuid": "00000000-0000-4000-8000-0000000000ff"}):
+        ds = sqlite_registry.get_saved_dataset(name, CATALOG_PROJECT)
+        tags = {k: v for k, v in ds.tags.items() if k != "uuid"}
+        ds.tags = {**tags, **(bad_tags or {})}
+        with pytest.raises(ServiceFailureException, match="immutable"):
+            replace_catalog_dataset(sqlite_registry, ds)
+    stored = sqlite_registry.get_saved_dataset(name, CATALOG_PROJECT)
+    assert stored.tags["uuid"] == created["uuid"]

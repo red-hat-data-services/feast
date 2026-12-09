@@ -411,6 +411,10 @@ def replace_catalog_dataset(
             except ValueError:
                 display = name
             raise NoSuchAssetException(f"Asset does not exist: {collection}.{display}")
+        # The uuid tag is the immutable asset identifier; a replace must not drop or change it.
+        stored_uuid = (existing.tags or {}).get("uuid")
+        if stored_uuid and (dataset.tags or {}).get("uuid") != stored_uuid:
+            raise ServiceFailureException("asset uuid is immutable")
         _commit_saved_dataset_write(registry, conn, dataset, mode="replace")
 
     try:
