@@ -43,7 +43,7 @@ dependencies = [
     "starlette>=1.0.1",
     "uvicorn[standard]>=0.30.6,<=0.34.0",
     "uvicorn-worker",
-    "gunicorn; platform_system != 'Windows'",
+    "gunicorn>=26.2.1; platform_system != 'Windows'",
     "dask[dataframe]>=2024.2.1",
     "prometheus_client>=0.20.0,<0.25.0",
     "psutil",
@@ -190,7 +190,7 @@ ci = [
     "grpcio-tools>=1.56.2,<=1.81.1",
     "grpcio-testing>=1.56.2,<=1.81.1",
     # FastAPI does not correctly pull starlette dependency on httpx see thread(https://github.com/tiangolo/fastapi/issues/5656).
-    "httpx>=0.28.0,<1",
+    "httpx>=0.29.0,<1",
     "mistune>=3.4.0",
     "mock==2.0.0",
     "pyasn1>=0.6.5",
@@ -214,6 +214,7 @@ ci = [
     "types-requests<2.31.0",
     "types-setuptools",
     "types-tabulate",
+    "soupsieve>=3.0",  # CVE-2026-126191: ReDoS in selector compilation fixed in 3.0
 ]
 nlp = ["feast[docling, image, milvus, pytorch, rag]"]
 dev = ["feast[ci]"]
