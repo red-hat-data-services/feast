@@ -84,6 +84,7 @@ def test_connection_asset_lookup_spans_asset_types_and_collections(
         f"/v1/{NS}/namespaces/{COL}/generic-tables",
         json={
             "name": "events",
+            "display_name": "Streaming Events",
             "format": "parquet",
             "description": "Event records",
             "connection_ref": {"type": "dch", "id": connection_id},
@@ -140,6 +141,7 @@ def test_connection_asset_lookup_spans_asset_types_and_collections(
         == {
             "uuid",
             "name",
+            "display_name",
             "description",
             "owner",
             "asset_type",
@@ -148,6 +150,10 @@ def test_connection_asset_lookup_spans_asset_types_and_collections(
         }
         for asset in assets
     )
+    assert {asset["name"]: asset["display_name"] for asset in assets} == {
+        "events": "Streaming Events",
+        "documents": "documents",
+    }
     assert {asset["description"] for asset in assets} == {
         "Event records",
         "Reference documents",

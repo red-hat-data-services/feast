@@ -139,6 +139,13 @@ def test_connection_ref_openapi_schema(sql_repo_config, monkeypatch):
         openapi["paths"]["/v1/{project}/search"]["get"]["operationId"]
         == "searchDataRegistry"
     )
+    move_asset = openapi["paths"][
+        "/v1/{project}/namespaces/{collection}/assets/{asset}/move"
+    ]["post"]
+    assert (
+        move_asset["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+        == "#/components/schemas/MovedAssetResponse"
+    )
     connection_assets = openapi["paths"][
         "/v1/{project}/connections/{source}/{connection_id}/assets"
     ]["get"]
@@ -180,3 +187,21 @@ def test_asset_type_required_in_generated_openapi(sql_repo_config, monkeypatch):
     assert "asset_type" in unstructured["required"]
     assert structured["properties"]["asset_type"].get("default") is None
     assert unstructured["properties"]["asset_type"].get("default") is None
+
+
+def test_update_display_name_is_optional_but_not_nullable_in_openapi(
+    sql_repo_config, monkeypatch
+):
+    monkeypatch.setenv("DATA_REGISTRY_ENABLED", "true")
+    store = FeatureStore(config=sql_repo_config)
+    client = TestClient(RestRegistryServer(store).app, raise_server_exceptions=False)
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+
+    for schema_name in ("UpdateVolumeRequest", "UpdateGenericTableRequest"):
+        schema = schemas[schema_name]
+        display_name = schema["properties"]["display_name"]
+        assert display_name["type"] == "string"
+        assert display_name["pattern"] == r"\S"
+        assert "anyOf" not in display_name
+        assert "default" not in display_name
+        assert "display_name" not in schema.get("required", [])

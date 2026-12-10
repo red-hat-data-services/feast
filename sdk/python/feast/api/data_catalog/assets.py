@@ -30,7 +30,11 @@ from feast.api.data_catalog.catalog_utils import (
     _registry,
     move_catalog_asset,
 )
-from feast.api.data_catalog.models import AssetResponse, MoveAssetRequest
+from feast.api.data_catalog.models import (
+    AssetResponse,
+    MoveAssetRequest,
+    MovedAssetResponse,
+)
 
 
 def get_asset_router() -> APIRouter:
@@ -38,7 +42,7 @@ def get_asset_router() -> APIRouter:
 
     @router.post(
         "/v1/{project}/namespaces/{collection}/assets/{asset}/move",
-        response_model=AssetResponse,
+        response_model=MovedAssetResponse,
         response_model_exclude_none=True,
     )
     def move_asset(
