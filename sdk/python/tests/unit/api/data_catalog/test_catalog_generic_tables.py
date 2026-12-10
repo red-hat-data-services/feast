@@ -154,6 +154,68 @@ def test_create_parquet_201_no_invented_user(sqlite_registry):
     assert iceberg.json() == {"identifiers": []}
 
 
+def test_table_display_name_create_list_and_update(sqlite_registry):
+    client = _client(sqlite_registry)
+    _ensure_collection(client)
+    created = client.post(
+        f"/v1/{NS}/namespaces/{COL}/generic-tables",
+        json={
+            "name": PARQUET,
+            "display_name": "Claims – São Paulo",
+            "format": "parquet",
+        },
+        headers=AUTH,
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["name"] == PARQUET
+    assert created.json()["display_name"] == "Claims – São Paulo"
+
+    listed = client.get(f"/v1/{NS}/namespaces/{COL}/generic-tables")
+    assert listed.json()["assets"][0]["display_name"] == "Claims – São Paulo"
+
+    updated = client.patch(
+        f"/v1/{NS}/namespaces/{COL}/generic-tables/{PARQUET}",
+        json={"display_name": "Claims (curated)"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["name"] == PARQUET
+    assert updated.json()["display_name"] == "Claims (curated)"
+
+
+def test_table_display_name_rejects_whitespace(sqlite_registry):
+    client = _client(sqlite_registry)
+    _ensure_collection(client)
+    created = client.post(
+        f"/v1/{NS}/namespaces/{COL}/generic-tables",
+        json={"name": PARQUET, "display_name": " \t\n", "format": "parquet"},
+        headers=AUTH,
+    )
+    assert created.status_code == 400
+
+    assert (
+        client.post(
+            f"/v1/{NS}/namespaces/{COL}/generic-tables",
+            json={"name": PARQUET, "format": "parquet"},
+            headers=AUTH,
+        ).status_code
+        == 201
+    )
+    updated = client.patch(
+        f"/v1/{NS}/namespaces/{COL}/generic-tables/{PARQUET}",
+        json={"display_name": " \t\n"},
+    )
+    assert updated.status_code == 400
+
+
+def test_legacy_table_falls_back_to_resource_name(sqlite_registry):
+    client = _client(sqlite_registry)
+    _ensure_collection(client)
+    _seed_iceberg_table(sqlite_registry)
+    listed = client.get(f"/v1/{NS}/namespaces/{COL}/generic-tables")
+    assert listed.status_code == 200
+    assert listed.json()["assets"][0]["display_name"] == TABLE
+
+
 def test_owner_from_header_only(sqlite_registry):
     client = _client(sqlite_registry)
     _ensure_collection(client)
@@ -681,3 +743,32 @@ def test_pii_enum_invalid_on_create(sqlite_registry):
         headers=AUTH,
     )
     assert created.status_code == 400
+
+
+def test_patch_preserves_uuid_and_replace_cannot_drop_or_change_it(sqlite_registry):
+    from feast.api.data_catalog.catalog_assets import replace_catalog_dataset
+    from feast.api.data_catalog.errors import ServiceFailureException
+
+    client = _client(sqlite_registry)
+    _ensure_collection(client)
+    created = client.post(
+        f"/v1/{NS}/namespaces/{COL}/generic-tables",
+        json={"name": PARQUET, "format": "parquet"},
+        headers=AUTH,
+    ).json()
+    patched = client.patch(
+        f"/v1/{NS}/namespaces/{COL}/generic-tables/{PARQUET}",
+        json={"description": "updated"},
+        headers=AUTH,
+    ).json()
+    assert patched["uuid"] == created["uuid"]
+
+    name = scoped_name(NS, COL, PARQUET)
+    for bad_tags in (None, {"uuid": "00000000-0000-4000-8000-0000000000ff"}):
+        ds = sqlite_registry.get_saved_dataset(name, CATALOG_PROJECT)
+        tags = {k: v for k, v in ds.tags.items() if k != "uuid"}
+        ds.tags = {**tags, **(bad_tags or {})}
+        with pytest.raises(ServiceFailureException, match="immutable"):
+            replace_catalog_dataset(sqlite_registry, ds)
+    stored = sqlite_registry.get_saved_dataset(name, CATALOG_PROJECT)
+    assert stored.tags["uuid"] == created["uuid"]

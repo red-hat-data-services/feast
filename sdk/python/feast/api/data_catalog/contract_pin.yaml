@@ -1,0 +1,22 @@
+# Pin for the Data Registry OpenAPI contract check.
+#
+# Release-safe contract:
+#   repository: opendatahub-io/data-registry
+#   ref: an immutable commit SHA
+#
+# Keep the checked-in ref immutable so Feast release branches continue to
+# validate against the contract version they shipped with. Update the SHA
+# deliberately when adopting a newer Data Registry contract.
+#
+# While developing a contract change, point this at the data-registry PR
+# branch (fork repo + branch name). Replace it with the merged commit SHA
+# before merging this Feast change.
+# Env overrides for one run:
+#   DATA_REGISTRY_CONTRACT_REPOSITORY
+#   DATA_REGISTRY_CONTRACT_REF
+#   DATA_REGISTRY_CONTRACT_PATH
+#   DATA_REGISTRY_CONTRACT_FILE  (local yaml; skips GitHub fetch)
+
+repository: opendatahub-io/data-registry
+ref: 1971f3dc562cca6fd43378c12e13aca4f648c4ed
+spec_path: api-contract/data-registry-api.yaml
