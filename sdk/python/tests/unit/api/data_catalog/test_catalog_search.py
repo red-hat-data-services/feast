@@ -204,6 +204,7 @@ def test_empty_rhoai_project_returns_default_collection_only(sqlite_registry):
             "type": "collection",
             "namespace": ["default"],
             "name": "default",
+            "display_name": "default",
             "description": None,
             "properties": {},
             "score": 0,
@@ -278,6 +279,36 @@ def test_score_100_exact_name(sqlite_registry):
     row = next(r for r in resp.json()["results"] if r["name"] == "auto-claims")
     assert row["score"] == 100
     assert isinstance(row["score"], int)
+
+
+def test_resource_name_and_display_name_are_both_searchable(sqlite_registry):
+    client = _client(sqlite_registry)
+    _ensure_collection(client)
+    created = client.post(
+        f"/v1/{NS}/namespaces/{COL}/generic-tables",
+        json={
+            "name": "customer-risk",
+            "display_name": "Customer Risk Profile",
+            "format": "parquet",
+        },
+        headers=AUTH,
+    )
+    assert created.status_code == 201, created.text
+
+    for query in ("customer-risk", "Customer Risk Profile"):
+        resp = _search(client, query=query, asset_type="table")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["results"] == [
+            {
+                "type": "table",
+                "namespace": [COL],
+                "name": "customer-risk",
+                "display_name": "Customer Risk Profile",
+                "description": None,
+                "properties": {},
+                "score": 100,
+            }
+        ]
 
 
 def test_score_90_name_substring(sqlite_registry):
@@ -637,13 +668,17 @@ def test_sort_by_is_case_insensitive(sqlite_registry):
     assert resp.json()["results"][0]["name"] == "auto-claims"
 
 
-def test_sort_by_name_is_case_insensitive(sqlite_registry):
+def test_resource_and_display_name_sorting_are_independent(sqlite_registry):
     client = _client(sqlite_registry)
     _ensure_collection(client)
     assert (
         client.post(
             f"/v1/{NS}/namespaces/{COL}/generic-tables",
-            json={"name": "Zebra", "format": "parquet"},
+            json={
+                "name": "a-resource",
+                "display_name": "Zebra",
+                "format": "parquet",
+            },
             headers=AUTH,
         ).status_code
         == 201
@@ -651,18 +686,36 @@ def test_sort_by_name_is_case_insensitive(sqlite_registry):
     assert (
         client.post(
             f"/v1/{NS}/namespaces/{COL}/generic-tables",
-            json={"name": "apple", "format": "parquet"},
+            json={
+                "name": "z-resource",
+                "display_name": "apple",
+                "format": "parquet",
+            },
             headers=AUTH,
         ).status_code
         == 201
     )
-    names = [
-        r["name"]
+    display_name_results = [
+        (r["name"], r["display_name"])
+        for r in _search(
+            client, asset_type="table", sort_by="display_name", sort_order="asc"
+        ).json()["results"]
+    ]
+    assert display_name_results == [
+        ("z-resource", "apple"),
+        ("a-resource", "Zebra"),
+    ]
+
+    resource_name_results = [
+        (r["name"], r["display_name"])
         for r in _search(
             client, asset_type="table", sort_by="name", sort_order="asc"
         ).json()["results"]
     ]
-    assert names == ["apple", "Zebra"]
+    assert resource_name_results == [
+        ("a-resource", "Zebra"),
+        ("z-resource", "apple"),
+    ]
 
 
 def test_schema_and_storage_uri_are_searchable(sqlite_registry):

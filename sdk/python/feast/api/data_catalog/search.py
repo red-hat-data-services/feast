@@ -24,6 +24,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query, Request
 
 from feast.api.data_catalog.catalog_assets import (
+    DISPLAY_NAME_TAG,
     labels_from_tags,
     public_properties,
     storage_uri,
@@ -65,15 +66,21 @@ def _rhai_ns(project: str) -> str:
 
 
 def _compute_match_score(
-    query: str, name: str, description: str, values: list[str]
+    query: str,
+    name: str,
+    description: str,
+    values: list[str],
+    display_name: str | None = None,
 ) -> int:
     q = query.strip().lower()
     if not q:
         return 0
-    name_l = name.lower()
-    if q == name_l:
+    names = [name.lower()]
+    if display_name:
+        names.append(display_name.lower())
+    if any(q == candidate for candidate in names):
         return 100
-    if q in name_l:
+    if any(q in candidate for candidate in names):
         return 90
     if description and q in description.lower():
         return 80
@@ -82,10 +89,11 @@ def _compute_match_score(
             return 60
     if len(q) >= 3:
         q_set = set(q)
-        n_set = set(name_l)
-        denom = max(len(q_set), len(n_set))
-        if denom and (len(q_set & n_set) / denom) >= 0.75:
-            return 40
+        for candidate in names:
+            n_set = set(candidate)
+            denom = max(len(q_set), len(n_set))
+            if denom and (len(q_set & n_set) / denom) >= 0.75:
+                return 40
     return 0
 
 
@@ -269,6 +277,7 @@ def get_search_router() -> APIRouter:
                         "type": "collection",
                         "namespace": [col],
                         "name": col,
+                        "display_name": col,
                         "description": desc or None,
                         "properties": result_props,
                         "score": score,
@@ -280,10 +289,11 @@ def get_search_router() -> APIRouter:
             if collection_fold and collection.casefold() not in collection_fold:
                 continue
             try:
-                display = unscoped_name(dataset.name)
+                resource_name = unscoped_name(dataset.name)
             except ValueError:
                 continue
             tags = dataset.tags or {}
+            display_name = tags.get(DISPLAY_NAME_TAG) or resource_name
             result_type = tags.get("asset_type") or "table"
             if result_type not in {"table", "volume"}:
                 continue
@@ -301,9 +311,10 @@ def get_search_router() -> APIRouter:
                 continue
             score = _compute_match_score(
                 query,
-                display,
+                resource_name,
                 dataset.description or "",
                 _searchable_values(dataset, tags),
+                display_name,
             )
             if not q_empty and score == 0:
                 continue
@@ -311,7 +322,8 @@ def get_search_router() -> APIRouter:
                 {
                     "type": result_type,
                     "namespace": [collection],
-                    "name": display,
+                    "name": resource_name,
+                    "display_name": display_name,
                     "description": dataset.description or None,
                     "properties": _result_properties(tags),
                     "score": score,
@@ -319,9 +331,10 @@ def get_search_router() -> APIRouter:
             )
 
         sort_key = (sort_by or "score").strip().lower()
-        if sort_key not in {"score", "name"}:
+        if sort_key not in {"score", "name", "display_name"}:
             raise BadRequestException(
-                f"Invalid sort_by parameter: '{sort_by}'. Valid options are: ['score', 'name']"
+                f"Invalid sort_by parameter: '{sort_by}'. Valid options are: "
+                "['score', 'name', 'display_name']"
             )
         if sort_order is None or not str(sort_order).strip():
             effective_order = "desc" if sort_key == "score" else "asc"
@@ -334,7 +347,8 @@ def get_search_router() -> APIRouter:
         effective_limit = _effective_limit(page_size, limit)
         for hit in hits:
             hit["_sort_name"] = hit["name"].casefold()
-        helper_sort = "_sort_name" if sort_key == "name" else "score"
+            hit["_sort_display_name"] = hit["display_name"].casefold()
+        helper_sort = f"_sort_{sort_key}" if sort_key != "score" else "score"
         paged, pagination = paginate_and_sort(
             items=hits,
             page=page,
@@ -346,6 +360,7 @@ def get_search_router() -> APIRouter:
         results = []
         for row in paged:
             row.pop("_sort_name", None)
+            row.pop("_sort_display_name", None)
             results.append(SearchResult(**row))
         return SearchResponse(query=query, results=results, pagination=pagination)
 
