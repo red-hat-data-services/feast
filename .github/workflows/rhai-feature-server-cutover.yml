@@ -1,0 +1,38 @@
+name: RHOAI Feature Server Cutover
+
+on:
+  pull_request:
+    branches: [main, 'rhoai-*']
+  push:
+    branches: [main, 'rhoai-*']
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rhai-feature-server-cutover:
+    name: RHOAI Feature Server Cutover
+    if: github.repository == 'red-hat-data-services/feast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5
+        with:
+          version: '0.13.4'
+          enable-cache: false
+
+      - name: Validate the release train and build inputs
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.event.merge_group.base_ref || github.ref_name }}
+        run: |
+          uv run --no-project --with packaging==25.0 --with PyYAML==6.0.3 \
+            python -m unittest discover -s scripts -p check_rhai_cutover_test.py
+          uv run --no-project --with packaging==25.0 --with PyYAML==6.0.3 \
+            python scripts/check_rhai_cutover.py --branch "$TARGET_BRANCH"
