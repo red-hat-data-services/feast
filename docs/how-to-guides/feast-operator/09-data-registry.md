@@ -172,26 +172,93 @@ annotation. No manual certificate management is required.
 
 ## Observability
 
-Data Registry monitoring follows the same model as the [online feature server](03-serving-and-observability.md)
-and the [Feast feature server monitoring guide](https://feast.dev/blog/feast-feature-server-monitoring/):
+The Data Registry exposes request metrics at `/metrics` on port `8000`:
 
 - The feast-server starts a Prometheus metrics endpoint on **`:8000/metrics`** when
   `DATA_REGISTRY_ENABLED=true` (automatic in Data Registry mode).
 - The operator exposes port `8000` on the Service (named `metrics`) so Prometheus can scrape
   directly — **no bearer token required** (metrics bypass kube-rbac-proxy).
-- When the `ServiceMonitor` CRD is available, the operator creates a **ServiceMonitor** targeting
-  the `metrics` port at `/metrics` (same pattern as the online store).
+- When the `ServiceMonitor` CRD is available, the operator creates a **ServiceMonitor** in the
+  FeatureStore namespace. It selects the Data Registry Service and scrapes `/metrics` on the
+  named `metrics` port. The ServiceMonitor carries
+  `monitoring.opendatahub.io/scrape: "true"` so an installed RHOAI monitoring stack can select it.
 
-The operator does **not** create `PrometheusRule` resources. Customers define their own alert
-rules and tune thresholds for their environment. Example alerts you may want to author:
+Request metrics use only bounded label dimensions:
 
-| Alert | Expression (example) | Severity |
-|---|---|---|
-| High 5xx rate | `sum(rate(feast_feature_server_request_total{status=~"5.."}[5m])) / sum(rate(feast_feature_server_request_total[5m])) > 0.05` | critical |
-| High search latency | `histogram_quantile(0.95, sum(rate(feast_feature_server_request_latency_seconds_bucket{endpoint="/search"}[5m])) by (le)) > 0.5` | warning |
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `feast_data_registry_http_requests_total` | Counter | `method`, `route`, `status_class` | Completed HTTP requests. |
+| `feast_data_registry_http_request_duration_seconds` | Histogram | `method`, `route`, `status_class` | Request duration in seconds; buckets span 5 ms to 10 s. |
+| `feast_data_registry_http_requests_in_flight` | Gauge | `method` | Requests currently being handled. |
 
-See [Guide 3 — Serving & Observability](03-serving-and-observability.md) for standard Feast metrics
-and Grafana dashboard patterns.
+The method label preserves `CONNECT`, `DELETE`, `GET`, `HEAD`, `OPTIONS`, `PATCH`, `POST`, `PUT`,
+and `TRACE`; other methods are recorded as `OTHER`. The `route` label uses the matched FastAPI
+route template or `unmatched`. The `status_class` label records the HTTP response class (`1xx`
+through `5xx`). Project, user, asset, request identifiers, raw paths, and query strings are not
+labels. Requests rejected by kube-rbac-proxy are not counted.
+
+The `/metrics` endpoint is unauthenticated plain HTTP and bypasses kube-rbac-proxy. The operator's
+Data Registry NetworkPolicy allows port `8000` from two sources: the `redhat-ods-monitoring`
+namespace (the RHOAI monitoring namespace, per ODH-ADR-Operator-0010) and namespaces labelled
+`network.openshift.io/policy-group=monitoring` (OpenShift monitoring). Any pod in a matching
+namespace can connect to this port.
+
+When RHOAI Monitoring is enabled, its Target Allocator selects ServiceMonitor objects carrying
+the `monitoring.opendatahub.io/scrape: "true"` label and the OTel Collector scrapes them. The
+series are stored in the Data Science Prometheus, alongside other RHOAI platform metrics. See the
+RHOAI monitoring documentation for how to query them, and
+[Example queries](#example-queries) for queries on the Data Registry metrics.
+
+### Verify the endpoint and scrape
+
+Check that the Data Registry ServiceMonitor has the expected label, endpoint, and Service selector:
+
+```sh
+oc get servicemonitor feast-data-registry-data-registry -n <data-registry-namespace> -o yaml
+```
+
+Make an authenticated read request to the Data Registry API using a client with access. Start the
+port-forward in one terminal:
+
+```sh
+oc port-forward -n <data-registry-namespace> svc/feast-data-registry-data-registry 18000:8000
+```
+
+In another terminal, read the metrics endpoint:
+
+```sh
+curl -fsS http://localhost:18000/metrics | grep '^feast_data_registry_http_'
+```
+
+Port-forwarding verifies the endpoint only. To verify discovery and in-cluster scraping, check
+that the ServiceMonitor carries the `monitoring.opendatahub.io/scrape: "true"` label and that the
+`up` series for the Data Registry job is `1` in the RHOAI monitoring stack.
+
+### Example queries
+
+For rate queries, wait for at least two successful scrapes before querying.
+
+Request rate by route and status class:
+
+```promql
+sum by (route, status_class) (rate(feast_data_registry_http_requests_total[5m]))
+```
+
+Request latency (95th percentile by route) and current in-flight requests:
+
+```promql
+histogram_quantile(
+  0.95,
+  sum by (le, route) (rate(feast_data_registry_http_request_duration_seconds_bucket[5m]))
+)
+```
+
+```promql
+sum(feast_data_registry_http_requests_in_flight)
+```
+
+The latency query returns `NaN` for routes with no requests in the window. The smallest histogram
+bucket is 5 ms, so latencies below that are reported within the first bucket.
 
 ---
 

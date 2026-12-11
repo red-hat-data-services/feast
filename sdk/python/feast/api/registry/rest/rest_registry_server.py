@@ -292,7 +292,8 @@ class RestRegistryServer:
 
         When ``DATA_REGISTRY_ENABLED=true``, starts ``/metrics`` on port 8000 so
         the in-cluster ServiceMonitor can scrape directly (bypasses
-        kube-rbac-proxy). Exports standard ``feast_feature_server_*`` metrics.
+        kube-rbac-proxy). Exports standard ``feast_feature_server_*`` metrics
+        and Data Registry HTTP request metrics.
 
         No-op when ``DATA_REGISTRY_ENABLED`` is not ``"true"``.
         """
@@ -301,7 +302,12 @@ class RestRegistryServer:
         if os.environ.get("DATA_REGISTRY_ENABLED", "").lower() != "true":
             return
 
+        from feast.api.registry.rest.request_metrics import (
+            DataRegistryRequestMetricsMiddleware,
+        )
         from feast.metrics import start_metrics_server
+
+        self.app.add_middleware(DataRegistryRequestMetricsMiddleware)
 
         try:
             start_metrics_server(

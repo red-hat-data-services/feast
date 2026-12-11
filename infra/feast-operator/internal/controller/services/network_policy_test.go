@@ -391,6 +391,22 @@ var _ = Describe("NetworkPolicy", func() {
 		})
 	})
 
+	Describe("buildDataRegistryMonitoringIngressRules", func() {
+		It("should allow the OpenShift monitoring group and the RHOAI monitoring namespace", func() {
+			ports := []*npac.NetworkPolicyPortApplyConfiguration{npPort(MetricsPort)}
+			rules := buildDataRegistryMonitoringIngressRules(ports)
+			Expect(rules).To(HaveLen(1))
+			Expect(rules[0].From).To(HaveLen(2))
+			Expect(rules[0].From[0].NamespaceSelector.MatchLabels).To(HaveKeyWithValue(
+				monitoringNamespaceLabel, monitoringNamespaceValue,
+			))
+			Expect(rules[0].From[1].NamespaceSelector.MatchLabels).To(HaveKeyWithValue(
+				"kubernetes.io/metadata.name", rhoaiMonitoringNamespace,
+			))
+			Expect(rules[0].Ports).To(HaveLen(1))
+		})
+	})
+
 	Describe("reconcileNetworkPolicies", func() {
 		It("should create scoped ingress policies for standard deployment", func() {
 			Expect(feast.reconcileNetworkPolicies()).To(Succeed())

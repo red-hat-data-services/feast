@@ -85,6 +85,9 @@ const (
 	openShiftIngressNamespaceValue = "ingress"
 	monitoringNamespaceLabel       = "network.openshift.io/policy-group"
 	monitoringNamespaceValue       = "monitoring"
+	// rhoaiMonitoringNamespace is the RHOAI monitoring namespace that hosts the
+	// OTel collector and Target Allocator (ODH-ADR-Operator-0010).
+	rhoaiMonitoringNamespace = "redhat-ods-monitoring"
 )
 
 // reconcileNetworkPolicies creates or updates all operand NetworkPolicies for
@@ -295,7 +298,7 @@ func (feast *FeastServices) reconcileDataRegistryNetworkPolicies() error {
 	if err := feast.applyNetworkPolicy(
 		GetFeastName(cr)+npSuffixMonitoring,
 		selectorLabels,
-		buildMonitoringIngressRules(monPorts),
+		buildDataRegistryMonitoringIngressRules(monPorts),
 	); err != nil {
 		return err
 	}
@@ -609,6 +612,27 @@ func buildMonitoringIngressRules(ports []*npac.NetworkPolicyPortApplyConfigurati
 					WithMatchLabels(map[string]string{
 						monitoringNamespaceLabel: monitoringNamespaceValue,
 					}))).
+			WithPorts(ports...),
+	}
+}
+
+// buildDataRegistryMonitoringIngressRules allows the RHOAI monitoring namespace
+// (ODH-ADR-Operator-0010) in addition to the OpenShift monitoring policy group.
+func buildDataRegistryMonitoringIngressRules(ports []*npac.NetworkPolicyPortApplyConfiguration) []*npac.NetworkPolicyIngressRuleApplyConfiguration {
+	return []*npac.NetworkPolicyIngressRuleApplyConfiguration{
+		npac.NetworkPolicyIngressRule().
+			WithFrom(
+				npac.NetworkPolicyPeer().
+					WithNamespaceSelector(metaac.LabelSelector().
+						WithMatchLabels(map[string]string{
+							monitoringNamespaceLabel: monitoringNamespaceValue,
+						})),
+				npac.NetworkPolicyPeer().
+					WithNamespaceSelector(metaac.LabelSelector().
+						WithMatchLabels(map[string]string{
+							operatorNamespaceLabel: rhoaiMonitoringNamespace,
+						})),
+			).
 			WithPorts(ports...),
 	}
 }

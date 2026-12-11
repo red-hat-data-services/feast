@@ -35,6 +35,10 @@ var serviceMonitorGVK = schema.GroupVersionKind{
 	Kind:    "ServiceMonitor",
 }
 
+// rhoaiMonitoringScrapeLabel opts the Data Registry ServiceMonitor into the
+// RHOAI monitoring stack's scrape discovery.
+const rhoaiMonitoringScrapeLabel = "monitoring.opendatahub.io/scrape"
+
 // createOrDeleteServiceMonitor reconciles the ServiceMonitor for the
 // FeatureStore's online store metrics endpoint using Server-Side Apply.
 // When the Prometheus Operator CRD is not present in the cluster, this is
@@ -169,9 +173,11 @@ func (feast *FeastServices) initDataRegistryServiceMonitor() *unstructured.Unstr
 func (feast *FeastServices) buildDataRegistryServiceMonitorApplyConfig() *monitoringv1apply.ServiceMonitorApplyConfiguration {
 	cr := feast.Handler.FeatureStore
 	objMeta := feast.GetObjectMetaType(DataRegistryFeastType)
+	labels := feast.getFeastTypeLabels(DataRegistryFeastType)
+	labels[rhoaiMonitoringScrapeLabel] = "true"
 
 	return monitoringv1apply.ServiceMonitor(objMeta.Name, objMeta.Namespace).
-		WithLabels(feast.getFeastTypeLabels(DataRegistryFeastType)).
+		WithLabels(labels).
 		WithOwnerReferences(
 			metav1apply.OwnerReference().
 				WithAPIVersion(feastdevv1.GroupVersion.String()).
