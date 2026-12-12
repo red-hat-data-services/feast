@@ -1,7 +1,7 @@
 # AIPCC CPU base image with RHAI wheel index pre-configured
 # See: https://gitlab.com/redhat/rhel-ai/aipcc/internal-docs/-/blob/main/guides/base-images-adoption.md
 # Pin tag+digest so builds are reproducible; MintMaker/Renovate bumps the digest.
-ARG BASE_IMAGE="quay.io/aipcc/base-images/cpu-el9.8:3.6.0@sha256:9f8f6803ca5c78b12d5683bbcaef6cbf226c029894685554612b9ffd89a6970c"
+ARG BASE_IMAGE="quay.io/aipcc/base-images/cpu-el9.8:3.6.0@sha256:376639f76c48c13e39715df59078a5787976cf8cc7e45fc70a7691b39b3a2d72"
 
 # Stage 1: Build feast from source
 FROM ${BASE_IMAGE} AS builder
