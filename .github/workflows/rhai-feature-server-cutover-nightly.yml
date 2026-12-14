@@ -1,0 +1,88 @@
+name: Nightly RHOAI Cutover PR
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rhai-feature-server-cutover-nightly
+
+jobs:
+  prepare-cutover:
+    if: github.repository == 'red-hat-data-services/feast' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5
+        with:
+          version: '0.13.4'
+          enable-cache: false
+
+      - name: Check publication and regenerate build inputs
+        id: prepare
+        env:
+          # Optionally select an approved tag from the AIPCC content-channel repository.
+          RHAI_CUTOVER_BASE_TAG: ${{ vars.RHAI_CUTOVER_BASE_TAG }}
+        run: |
+          uv run --no-project --with packaging==25.0 --with PyYAML==6.0.3 \
+            python scripts/prepare_rhai_cutover.py
+
+      - name: Generate RHDS CI app token
+        if: steps.prepare.outputs.train != ''
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.RHDS_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RHDS_CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open the cutover pull request
+        if: steps.prepare.outputs.train != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TRAIN: ${{ steps.prepare.outputs.train }}
+        shell: bash
+        run: |
+          branch="automation/rhai-cutover-${TRAIN}"
+          existing_pr=$(gh pr list --base main --head "$branch" --state open --json url --jq '.[0].url // empty')
+          if [[ -n "$existing_pr" ]]; then
+            echo "Cutover PR already exists at $existing_pr"
+            exit 0
+          fi
+
+          git_auth=(git -c credential.helper= -c 'credential.helper=!gh auth git-credential')
+          remote_status=0
+          "${git_auth[@]}" ls-remote --exit-code origin "refs/heads/$branch" >/dev/null || remote_status=$?
+          case "$remote_status" in
+            0)
+              # A prior run may have pushed the branch before PR creation failed.
+              "${git_auth[@]}" fetch --no-tags origin "refs/heads/$branch"
+              git diff --quiet FETCH_HEAD -- || {
+                echo "::error::Existing bot branch differs from the generated cutover"
+                exit 1
+              }
+              ;;
+            2)
+              git add -- Dockerfiles/Dockerfile.feature-server.konflux Dockerfiles/Dockerfile.feast-mcp.konflux \
+                sdk/python/feast/infra/feature_servers/multicloud/requirements.in \
+                sdk/python/feast/infra/feature_servers/multicloud/requirements-rhai.txt
+              git diff --cached --check
+              git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -s -m "ci: Update RHAI build inputs to ${TRAIN}"
+              "${git_auth[@]}" push origin "HEAD:refs/heads/$branch"
+              ;;
+            *) exit "$remote_status" ;;
+          esac
+
+          gh pr create --base main --head "$branch" --draft \
+            --title "ci: Update RHAI build inputs to ${TRAIN}" \
+            --body "The fixed AIPCC content channel is serving Feast wheels. This PR regenerates the shared lockfile and pins both AIPCC base images for RHOAI ${TRAIN}."
