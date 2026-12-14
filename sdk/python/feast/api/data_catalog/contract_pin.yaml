@@ -18,5 +18,5 @@
 #   DATA_REGISTRY_CONTRACT_FILE  (local yaml; skips GitHub fetch)
 
 repository: opendatahub-io/data-registry
-ref: 1971f3dc562cca6fd43378c12e13aca4f648c4ed
+ref: 818a3fb16b7b488921e5f7d172e6f6016e36ec18
 spec_path: api-contract/data-registry-api.yaml
