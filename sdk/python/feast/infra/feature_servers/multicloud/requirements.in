@@ -1,41 +1,41 @@
 # Source requirements for feast feature server
-# Compiled against the RHAI 3.6 cpu-ubi9 index.
+# Compiled against the AIPCC/RHAI cpu-torch2.13-el9.8 index (same channel as
+# RHOAI notebook images).
 #
-# Keep the previous lockfile versions. Pass --upgrade-package feast only,
-# so feast 0.67.0 moves and every other pin stays unless 0.67 cannot use it.
+# On an index/channel cutover, recompile the full lock (hashes change even when
+# pins stay put). For feast-only bumps on the same index, prefer
+# --upgrade-package feast so other pins stay unless feast cannot use them.
 # pandas is pinned to 2.2.3 for RHOAIENG-99347.
 # Hashes must be the sha256 of that same version on:
-#   https://packages.redhat.com/api/pypi/public-rhai/rhoai/3.6/cpu-ubi9/simple/<package>/
+#   https://packages.redhat.com/api/pypi/public-rhai/cpu-torch2.13-el9.8/simple/<package>/
 #
-# To recompile:
+# To recompile (channel cutover / full resolve):
 # uv pip compile requirements.in \
 #   --python-platform linux \
 #   --python-version 3.12 \
-#   --default-index https://packages.redhat.com/api/pypi/public-rhai/rhoai/3.6/cpu-ubi9/simple/ \
+#   --default-index https://packages.redhat.com/api/pypi/public-rhai/cpu-torch2.13-el9.8/simple/ \
 #   --index-strategy first-index \
 #   --prerelease=if-necessary \
 #   --no-strip-markers \
 #   --generate-hashes \
 #   --emit-index-url \
-#   --upgrade-package feast \
-#   --overrides /tmp/rhai-pandas-override.txt \
 #   -o requirements-rhai.txt
 
 # feast[minimal] included to prefetch dependencies and RHAI wheel.
 # Dockerfile uses --force-reinstall to replace with source build.
 # [minimal] extras: aws, gcp, snowflake, redis, go, mysql, postgres-c,
 # opentelemetry, grpcio, k8s, duckdb, mcp, milvus
-feast[minimal] == 0.67.0
+# Pin the RHAI rebuild (+rhaiv.1); plain 0.69.0 is not published on this index.
+feast[minimal] == 0.69.0+rhaiv.1
 
-# uvicorn-worker 0.3.0 is the only worker wheel on the 3.6 index, and it
-# still calls Config.setup_event_loop. uvicorn 0.36 removed that method.
-# 0.34.0 is the version already in the lockfile and the newest 3.6 build
-# that worker can start.
-uvicorn == 0.34.0
+# feast[minimal] pulls mcp-server → fastmcp, which requires uvicorn>=0.35.
+# Do not pin 0.34.0; let the resolver pick a compatible uvicorn (0.52+).
+# Feature Server uses uvicorn.workers.UvicornWorker (not uvicorn-worker 0.3.0)
+# so gunicorn works with uvicorn>=0.36 on this channel.
 
-# RHOAIENG-99347: pin pandas 2.2.3 so this image matches the notebook
-# image and avoids the NDArrayBacked pickle regression. numpy 2.5.2 and
-# pyarrow 20.0.0 stay at the versions already in the lockfile.
+# RHOAIENG-99347: pin pandas 2.2.3 for the NDArrayBacked pickle regression.
+# Keep the previous numpy/pyarrow pins; both versions are on this channel.
+# Hashes will refresh on recompile against the new index.
 numpy == 2.5.2
 pandas == 2.2.3
 pyarrow == 20.0.0

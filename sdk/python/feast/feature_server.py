@@ -1302,7 +1302,10 @@ if sys.platform != "win32":
                 if key.lower() in self.cfg.settings and value is not None:
                     self.cfg.set(key.lower(), value)
 
-            self.cfg.set("worker_class", "uvicorn_worker.UvicornWorker")
+            # Use uvicorn's in-tree worker (same as feast mcp). The standalone
+            # uvicorn-worker 0.3.0 package still calls Config.setup_event_loop(),
+            # which raises on uvicorn>=0.36; 0.4+ is not on the RHAI channel yet.
+            self.cfg.set("worker_class", "uvicorn.workers.UvicornWorker")
             if self._metrics_enabled:
                 self.cfg.set(
                     "post_worker_init",
