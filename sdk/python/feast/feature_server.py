@@ -1302,10 +1302,11 @@ if sys.platform != "win32":
                 if key.lower() in self.cfg.settings and value is not None:
                     self.cfg.set(key.lower(), value)
 
+            # The AIPCC standalone worker still calls Uvicorn's old loop API.
             self.cfg.set(
                 "worker_class",
                 os.getenv("FEAST_GUNICORN_WORKER_CLASS")
-                or "uvicorn_worker.UvicornWorker",
+                or "uvicorn.workers.UvicornWorker",
             )
             if self._metrics_enabled:
                 self.cfg.set(
