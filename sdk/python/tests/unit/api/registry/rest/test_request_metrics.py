@@ -22,7 +22,13 @@ import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.responses import Response
 from fastapi.testclient import TestClient
-from prometheus_client import CollectorRegistry, generate_latest, make_wsgi_app
+from prometheus_client import (
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    generate_latest,
+    make_wsgi_app,
+)
 from prometheus_client.multiprocess import MultiProcessCollector
 
 from feast import metrics
@@ -149,25 +155,22 @@ def test_request_metrics_export_expected_names_and_seconds() -> None:
     real.requests_in_flight.labels(method="GET").set(1)
 
     exposition = generate_latest(registry).decode()
-    assert "# TYPE feast_data_registry_http_requests_total counter" in exposition
+    assert "# TYPE data_registry_http_requests_total counter" in exposition
     assert (
-        'feast_data_registry_http_requests_total{method="GET",route="/v1/{project}/namespaces/{collection}",'
+        'data_registry_http_requests_total{method="GET",route="/v1/{project}/namespaces/{collection}",'
         'status_class="2xx"} 1.0'
     ) in exposition
+    assert "# TYPE data_registry_http_request_duration_seconds histogram" in exposition
     assert (
-        "# TYPE feast_data_registry_http_request_duration_seconds histogram"
-        in exposition
-    )
-    assert (
-        'feast_data_registry_http_request_duration_seconds_bucket{le="0.025",method="GET",'
+        'data_registry_http_request_duration_seconds_bucket{le="0.025",method="GET",'
         'route="/v1/{project}/namespaces/{collection}",status_class="2xx"} 1.0'
     ) in exposition
     assert (
-        'feast_data_registry_http_request_duration_seconds_sum{method="GET",'
+        'data_registry_http_request_duration_seconds_sum{method="GET",'
         'route="/v1/{project}/namespaces/{collection}",status_class="2xx"} 0.025'
     ) in exposition
-    assert "# TYPE feast_data_registry_http_requests_in_flight gauge" in exposition
-    assert 'feast_data_registry_http_requests_in_flight{method="GET"} 1.0' in exposition
+    assert "# TYPE data_registry_http_requests_in_flight gauge" in exposition
+    assert 'data_registry_http_requests_in_flight{method="GET"} 1.0' in exposition
     assert "customer-a" not in exposition
 
 
@@ -197,16 +200,14 @@ def test_request_metrics_are_exposed_by_metrics_http_endpoint() -> None:
 
         assert response.status == 200
         assert (
-            'feast_data_registry_http_requests_total{method="GET",'
+            'data_registry_http_requests_total{method="GET",'
             'route="/v1/{project}/metrics-endpoint",status_class="2xx"} '
         ) in exposition
         assert (
-            'feast_data_registry_http_request_duration_seconds_sum{method="GET",'
+            'data_registry_http_request_duration_seconds_sum{method="GET",'
             'route="/v1/{project}/metrics-endpoint",status_class="2xx"} '
         ) in exposition
-        assert (
-            'feast_data_registry_http_requests_in_flight{method="GET"} ' in exposition
-        )
+        assert 'data_registry_http_requests_in_flight{method="GET"} ' in exposition
     finally:
         connection.close()
         httpd.shutdown()
@@ -220,6 +221,42 @@ def test_importing_feast_metrics_does_not_register_data_registry_metrics() -> No
         "import feast.metrics\n"
         "from prometheus_client import generate_latest\n"
         "assert 'data_registry' not in generate_latest().decode()\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_collector_exports_only_data_registry_metrics() -> None:
+    source = CollectorRegistry()
+    Counter("data_registry_http_requests", "dr", registry=source).inc()
+    Counter("feast_online_features_request", "feast", registry=source).inc()
+    Gauge("feast_feature_server_cpu_usage", "feast", registry=source).set(0)
+
+    registry = CollectorRegistry()
+    registry.register(request_metrics.DataRegistryMetricsCollector(source))
+    exposition = generate_latest(registry).decode()
+
+    assert "data_registry_http_requests_total" in exposition
+    assert "feast_" not in exposition
+
+
+def test_data_registry_metrics_server_hides_feast_metrics() -> None:
+    """The real endpoint serves Data Registry metrics but not the Feast ones that
+    ``feast.metrics`` defines at import time."""
+    code = (
+        "import socket, urllib.request\n"
+        "import feast.metrics\n"
+        "from feast.api.registry.rest import request_metrics as rm\n"
+        "rm.get_request_metrics().requests_total.labels(\n"
+        "    method='GET', route='/x', status_class='2xx').inc()\n"
+        "s = socket.socket(); s.bind(('', 0)); port = s.getsockname()[1]; s.close()\n"
+        "rm.start_data_registry_metrics_server(port)\n"
+        "body = urllib.request.urlopen(\n"
+        "    f'http://127.0.0.1:{port}/metrics', timeout=5).read().decode()\n"
+        "assert 'data_registry_http_requests_total' in body, body\n"
+        "assert 'feast_' not in body, body\n"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=120

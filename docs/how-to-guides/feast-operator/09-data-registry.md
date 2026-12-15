@@ -187,15 +187,18 @@ Request metrics use only bounded label dimensions:
 
 | Metric | Type | Labels | Description |
 |---|---|---|---|
-| `feast_data_registry_http_requests_total` | Counter | `method`, `route`, `status_class` | Completed HTTP requests. |
-| `feast_data_registry_http_request_duration_seconds` | Histogram | `method`, `route`, `status_class` | Request duration in seconds; buckets span 5 ms to 10 s. |
-| `feast_data_registry_http_requests_in_flight` | Gauge | `method` | Requests currently being handled. |
+| `data_registry_http_requests_total` | Counter | `method`, `route`, `status_class` | Completed HTTP requests. |
+| `data_registry_http_request_duration_seconds` | Histogram | `method`, `route`, `status_class` | Request duration in seconds; buckets span 5 ms to 10 s. |
+| `data_registry_http_requests_in_flight` | Gauge | `method` | Requests currently being handled. |
 
 The method label preserves `CONNECT`, `DELETE`, `GET`, `HEAD`, `OPTIONS`, `PATCH`, `POST`, `PUT`,
 and `TRACE`; other methods are recorded as `OTHER`. The `route` label uses the matched FastAPI
 route template or `unmatched`. The `status_class` label records the HTTP response class (`1xx`
 through `5xx`). Project, user, asset, request identifiers, raw paths, and query strings are not
 labels. Requests rejected by kube-rbac-proxy are not counted.
+
+`/metrics` exports only the `data_registry_http_*` metrics. The Feast feature-server
+metrics (`feast_feature_server_*`, CPU and memory) are not exported in Data Registry mode.
 
 The `/metrics` endpoint is unauthenticated plain HTTP and bypasses kube-rbac-proxy. The operator's
 Data Registry NetworkPolicy allows port `8000` from two sources: the `redhat-ods-monitoring`
@@ -227,7 +230,7 @@ oc port-forward -n <data-registry-namespace> svc/feast-data-registry-data-regist
 In another terminal, read the metrics endpoint:
 
 ```sh
-curl -fsS http://localhost:18000/metrics | grep '^feast_data_registry_http_'
+curl -fsS http://localhost:18000/metrics | grep '^data_registry_http_'
 ```
 
 Port-forwarding verifies the endpoint only. To verify discovery and in-cluster scraping, check
@@ -241,7 +244,7 @@ For rate queries, wait for at least two successful scrapes before querying.
 Request rate by route and status class:
 
 ```promql
-sum by (route, status_class) (rate(feast_data_registry_http_requests_total[5m]))
+sum by (route, status_class) (rate(data_registry_http_requests_total[5m]))
 ```
 
 Request latency (95th percentile by route) and current in-flight requests:
@@ -249,12 +252,12 @@ Request latency (95th percentile by route) and current in-flight requests:
 ```promql
 histogram_quantile(
   0.95,
-  sum by (le, route) (rate(feast_data_registry_http_request_duration_seconds_bucket[5m]))
+  sum by (le, route) (rate(data_registry_http_request_duration_seconds_bucket[5m]))
 )
 ```
 
 ```promql
-sum(feast_data_registry_http_requests_in_flight)
+sum(data_registry_http_requests_in_flight)
 ```
 
 The latency query returns `NaN` for routes with no requests in the window. The smallest histogram
