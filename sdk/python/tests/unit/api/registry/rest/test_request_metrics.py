@@ -110,6 +110,40 @@ def test_request_metrics_use_bounded_labels(
     requests_in_flight.labels.return_value.dec.assert_called_once_with()
 
 
+def test_health_probe_path_is_not_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_counter = Mock()
+    request_duration = Mock()
+    requests_in_flight = Mock()
+    _patch_request_metrics(
+        monkeypatch, request_counter, request_duration, requests_in_flight
+    )
+
+    app = FastAPI()
+
+    @app.get("/healthz")
+    def healthz() -> dict:
+        return {"status": "ok"}
+
+    @app.get("/v1/things")
+    def things() -> dict:
+        return {}
+
+    app.add_middleware(DataRegistryRequestMetricsMiddleware)
+    client = TestClient(app)
+
+    assert client.get("/healthz").status_code == 200
+    request_counter.labels.assert_not_called()
+    request_duration.labels.assert_not_called()
+    requests_in_flight.labels.assert_not_called()
+
+    assert client.get("/v1/things").status_code == 200
+    request_counter.labels.assert_called_once_with(
+        method="GET", route="/v1/things", status_class="2xx"
+    )
+
+
 def test_unmatched_routes_do_not_use_raw_paths_as_labels(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

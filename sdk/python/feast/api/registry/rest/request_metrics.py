@@ -40,6 +40,9 @@ logger = logging.getLogger(__name__)
 
 _METRIC_NAME_PREFIX = "data_registry_http_"
 
+# Paths that are not user traffic (Kubernetes probes), so they are not counted.
+_EXCLUDED_PATHS = frozenset({"/healthz"})
+
 _STANDARD_HTTP_METHODS = frozenset(
     {"CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"}
 )
@@ -95,7 +98,7 @@ class DataRegistryRequestMetricsMiddleware:
         self.metrics = get_request_metrics()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] != "http" or scope.get("path") in _EXCLUDED_PATHS:
             await self.app(scope, receive, send)
             return
 
