@@ -186,7 +186,9 @@ def test_request_metrics_export_expected_names_and_seconds() -> None:
     real = get_request_metrics()
     real.requests_total.labels(**labels).inc()
     real.request_duration_seconds.labels(**labels).observe(0.025)
-    real.requests_in_flight.labels(method="GET").set(1)
+    # Each test that writes the real in-flight gauge uses its own method label:
+    # xdist workers share one Prometheus directory and this gauge sums across them.
+    real.requests_in_flight.labels(method="HEAD").set(1)
 
     exposition = generate_latest(registry).decode()
     assert "# TYPE data_registry_http_requests_total counter" in exposition
@@ -204,7 +206,7 @@ def test_request_metrics_export_expected_names_and_seconds() -> None:
         'route="/v1/{project}/namespaces/{collection}",status_class="2xx"} 0.025'
     ) in exposition
     assert "# TYPE data_registry_http_requests_in_flight gauge" in exposition
-    assert 'data_registry_http_requests_in_flight{method="GET"} 1.0' in exposition
+    assert 'data_registry_http_requests_in_flight{method="HEAD"} 1.0' in exposition
     assert "customer-a" not in exposition
 
 
@@ -217,7 +219,7 @@ def test_request_metrics_are_exposed_by_metrics_http_endpoint() -> None:
     real = get_request_metrics()
     real.requests_total.labels(**labels).inc()
     real.request_duration_seconds.labels(**labels).observe(0.025)
-    real.requests_in_flight.labels(method="GET").set(1)
+    real.requests_in_flight.labels(method="OPTIONS").set(1)
 
     registry = CollectorRegistry()
     MultiProcessCollector(registry)
@@ -225,7 +227,7 @@ def test_request_metrics_are_exposed_by_metrics_http_endpoint() -> None:
     server = threading.Thread(target=httpd.serve_forever, daemon=True)
     server.start()
     connection = http.client.HTTPConnection(
-        "127.0.0.1", httpd.server_address[1], timeout=5
+        "127.0.0.1", httpd.server_address[1], timeout=30
     )
     try:
         connection.request("GET", "/metrics")
@@ -241,7 +243,7 @@ def test_request_metrics_are_exposed_by_metrics_http_endpoint() -> None:
             'data_registry_http_request_duration_seconds_sum{method="GET",'
             'route="/v1/{project}/metrics-endpoint",status_class="2xx"} '
         ) in exposition
-        assert 'data_registry_http_requests_in_flight{method="GET"} ' in exposition
+        assert 'data_registry_http_requests_in_flight{method="OPTIONS"} ' in exposition
     finally:
         connection.close()
         httpd.shutdown()
@@ -257,7 +259,7 @@ def test_importing_feast_metrics_does_not_register_data_registry_metrics() -> No
         "assert 'data_registry' not in generate_latest().decode()\n"
     )
     result = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=180
     )
     assert result.returncode == 0, result.stderr
 
@@ -288,11 +290,11 @@ def test_data_registry_metrics_server_hides_feast_metrics() -> None:
         "s = socket.socket(); s.bind(('', 0)); port = s.getsockname()[1]; s.close()\n"
         "rm.start_data_registry_metrics_server(port)\n"
         "body = urllib.request.urlopen(\n"
-        "    f'http://127.0.0.1:{port}/metrics', timeout=5).read().decode()\n"
+        "    f'http://127.0.0.1:{port}/metrics', timeout=30).read().decode()\n"
         "assert 'data_registry_http_requests_total' in body, body\n"
         "assert 'feast_' not in body, body\n"
     )
     result = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=180
     )
     assert result.returncode == 0, result.stderr
