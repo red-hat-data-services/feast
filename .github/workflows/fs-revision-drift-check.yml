@@ -1,0 +1,140 @@
+name: Feature Store revision drift check
+
+# Non-blocking companion to the source-revision contract runbook
+# (infra/feast-operator/docs/source-revision-contract.md, RHAI-57591).
+#
+# Compares the revision of the deployed Feature Store operator image against
+# the vendored manifests revision in feast-module-operator:
+#
+#   image:      quay.io/rhoai/odh-feast-operator-rhel9:rhoai-<branch>
+#               -> OCI label git.commit (authoritative, needs Quay read access)
+#               -> fallback: last operator-affecting commit on the branch
+#                  (approximates the floating tag, used when Quay auth fails)
+#   manifests:  red-hat-data-services/feast-module-operator@<branch>
+#               -> config/manifests/feastoperator/.manifest-source-commit
+#               -> fallback: COMMIT_SHA pinned in hack/scripts/get-manifests.sh
+#
+# On drift this workflow does NOT fail the build — it opens or updates a
+# GitHub issue labeled "revision-drift" (cc @red-hat-data-services/feature-store-maintainers)
+# and writes the job summary, so release owners and maintainers get notified.
+# If the run itself fails (infra error, unknown comparison result), the same
+# issue thread gets a failure comment via the "Notify on workflow failure"
+# step, since scheduled-workflow failure emails only reach the workflow's
+# last editor. The blocking gate is tracked in RHAI-139123.
+
+on:
+  schedule:
+    # Nightly at 06:30 UTC
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+    inputs:
+      branches:
+        description: "Space-separated feast release branches to check"
+        required: false
+        default: "rhoai-3.7"
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  IMAGE_REPO: quay.io/rhoai/odh-feast-operator-rhel9
+  MODULE_OPERATOR_REPO: red-hat-data-services/feast-module-operator
+  # Branches checked when triggered by schedule
+  SCHEDULE_BRANCHES: rhoai-3.7
+
+jobs:
+  drift-check:
+    # Never run the scheduled variant on forks
+    if: ${{ github.event_name != 'schedule' || github.repository == 'red-hat-data-services/feast' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine branches to check
+        id: branches
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            BRANCHES="${{ inputs.branches }}"
+          else
+            BRANCHES="${SCHEDULE_BRANCHES}"
+          fi
+          echo "branches=${BRANCHES}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout feast repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Install skopeo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends skopeo
+
+      - name: Compare image revision against vendored manifests
+        id: compare
+        env:
+          BRANCHES: ${{ steps.branches.outputs.branches }}
+          QUAY_USERNAME: ${{ secrets.QUAYIO_CI_USERNAME }}
+          QUAY_TOKEN: ${{ secrets.QUAYIO_CI_TOKEN }}
+        run: |
+          set -uo pipefail
+          bash .github/workflows/scripts/fs-revision-drift-check.sh
+
+      - name: Notify on drift (GitHub issue)
+        if: ${{ steps.compare.outputs.drift == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPORT: ${{ steps.compare.outputs.report }}
+          BRANCHES: ${{ steps.branches.outputs.branches }}
+        run: |
+          TITLE="[revision-drift] Feast operator image vs vendored manifests (${BRANCHES})"
+          LABELS="revision-drift,Feature-Store"
+          # Reuse an existing open issue to avoid duplicates
+          ISSUE_URL=$(gh issue list --repo "$GITHUB_REPOSITORY" \
+            --label revision-drift --state open --json url --jq '.[0].url' || true)
+          BODY="Automated Feature Store revision drift check (\`$(date -u +%Y-%m-%dT%H:%MZ)\`).
+
+          ${REPORT}
+
+          cc @red-hat-data-services/feature-store-maintainers
+
+          Runbook: \`infra/feast-operator/docs/source-revision-contract.md\` · Follow-up: RHAI-139123 · Workflow: \`.github/workflows/fs-revision-drift-check.yml\`"
+          if [ -n "$ISSUE_URL" ]; then
+            gh issue comment "$ISSUE_URL" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "$TITLE" --label "$LABELS" --body "$BODY"
+          fi
+
+      - name: Notify on workflow failure (GitHub issue)
+        # Distinct from drift: the run itself errored, so the comparison
+        # result is unknown. Surface it in the same monitored thread.
+        if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          LABELS="revision-drift,Feature-Store"
+          BODY="@red-hat-data-services/feature-store-maintainers the Feature Store revision drift check **failed to run** (\`$(date -u +%Y-%m-%dT%H:%MZ)\`): ${RUN_URL}
+
+          The comparison result is unknown until this is fixed — please check the Actions log. Scheduled-workflow failure emails only reach the last editor of the workflow file, so this issue comment is the reliable notification channel.
+
+          Runbook: \`infra/feast-operator/docs/source-revision-contract.md\` · Workflow: \`.github/workflows/fs-revision-drift-check.yml\`"
+          ISSUE_URL=$(gh issue list --repo "$GITHUB_REPOSITORY" \
+            --label revision-drift --state open --json url --jq '.[0].url' || true)
+          if [ -n "$ISSUE_URL" ]; then
+            gh issue comment "$ISSUE_URL" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "[revision-drift] Feast operator revision drift check needs attention" \
+              --label "$LABELS" --body "$BODY"
+          fi
+
+      - name: Job summary
+        if: ${{ always() && steps.compare.outputs.report != '' }}
+        run: |
+          {
+            echo "# Feature Store revision drift check"
+            echo
+            echo "${{ steps.compare.outputs.report }}"
+          } >> "$GITHUB_STEP_SUMMARY"
