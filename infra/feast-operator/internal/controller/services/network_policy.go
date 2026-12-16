@@ -85,9 +85,18 @@ const (
 	openShiftIngressNamespaceValue = "ingress"
 	monitoringNamespaceLabel       = "network.openshift.io/policy-group"
 	monitoringNamespaceValue       = "monitoring"
-	// rhoaiMonitoringNamespace is the RHOAI monitoring namespace that hosts the
-	// OTel collector and Target Allocator (ODH-ADR-Operator-0010).
-	rhoaiMonitoringNamespace = "redhat-ods-monitoring"
+	// The platform monitoring stack (ODH-ADR-Operator-0010) scrapes Data Registry
+	// metrics with OpenTelemetry collector pods. These are the pod labels that the
+	// platform's own collector NetworkPolicy selects. The monitoring namespace
+	// is configurable (DSCInitialization spec.monitoring.namespace), so the
+	// collector is selected by these labels in platform-labelled namespaces and
+	// not by namespace name.
+	otelCollectorComponentLabel = "app.kubernetes.io/component"
+	otelCollectorComponentValue = "opentelemetry-collector"
+	otelCollectorManagedByLabel = "app.kubernetes.io/managed-by"
+	otelCollectorManagedByValue = "opentelemetry-operator"
+	otelCollectorPartOfLabel    = "app.kubernetes.io/part-of"
+	otelCollectorPartOfValue    = "opentelemetry"
 )
 
 // reconcileNetworkPolicies creates or updates all operand NetworkPolicies for
@@ -547,6 +556,27 @@ func crossNamespacePodPeer(nsLabel, nsValue, podLabel, podValue string) *npac.Ne
 			}))
 }
 
+// crossNamespacePodsPeer selects pods that carry all of podLabels in namespaces
+// that carry nsLabel=nsValue.
+func crossNamespacePodsPeer(nsLabel, nsValue string, podLabels map[string]string) *npac.NetworkPolicyPeerApplyConfiguration {
+	return npac.NetworkPolicyPeer().
+		WithNamespaceSelector(metaac.LabelSelector().
+			WithMatchLabels(map[string]string{
+				nsLabel: nsValue,
+			})).
+		WithPodSelector(metaac.LabelSelector().
+			WithMatchLabels(podLabels))
+}
+
+// otelCollectorPodLabels returns the labels of the platform's OpenTelemetry collector pods.
+func otelCollectorPodLabels() map[string]string {
+	return map[string]string{
+		otelCollectorComponentLabel: otelCollectorComponentValue,
+		otelCollectorManagedByLabel: otelCollectorManagedByValue,
+		otelCollectorPartOfLabel:    otelCollectorPartOfValue,
+	}
+}
+
 func buildIngressControllerRules(ports []*npac.NetworkPolicyPortApplyConfiguration) []*npac.NetworkPolicyIngressRuleApplyConfiguration {
 	return []*npac.NetworkPolicyIngressRuleApplyConfiguration{
 		npac.NetworkPolicyIngressRule().
@@ -616,8 +646,14 @@ func buildMonitoringIngressRules(ports []*npac.NetworkPolicyPortApplyConfigurati
 	}
 }
 
-// buildDataRegistryMonitoringIngressRules allows the RHOAI monitoring namespace
-// (ODH-ADR-Operator-0010) in addition to the OpenShift monitoring policy group.
+// buildDataRegistryMonitoringIngressRules allows the OpenShift monitoring policy
+// group and the platform's OpenTelemetry collector pods (ODH-ADR-Operator-0010).
+//
+// The collector is selected by pod labels inside platform-labelled namespaces, not by
+// the monitoring namespace's name, which is configurable on the DSCInitialization.
+// The platform labels its monitoring namespace generated-namespace. A pre-created
+// applications namespace carries application-namespace instead, as for the dashboard
+// peer above, so both are accepted.
 func buildDataRegistryMonitoringIngressRules(ports []*npac.NetworkPolicyPortApplyConfiguration) []*npac.NetworkPolicyIngressRuleApplyConfiguration {
 	return []*npac.NetworkPolicyIngressRuleApplyConfiguration{
 		npac.NetworkPolicyIngressRule().
@@ -627,11 +663,8 @@ func buildDataRegistryMonitoringIngressRules(ports []*npac.NetworkPolicyPortAppl
 						WithMatchLabels(map[string]string{
 							monitoringNamespaceLabel: monitoringNamespaceValue,
 						})),
-				npac.NetworkPolicyPeer().
-					WithNamespaceSelector(metaac.LabelSelector().
-						WithMatchLabels(map[string]string{
-							operatorNamespaceLabel: rhoaiMonitoringNamespace,
-						})),
+				crossNamespacePodsPeer(dashboardNamespaceLabel, dashboardNamespaceValue, otelCollectorPodLabels()),
+				crossNamespacePodsPeer(customAppNamespaceLabel, customAppNamespaceValue, otelCollectorPodLabels()),
 			).
 			WithPorts(ports...),
 	}

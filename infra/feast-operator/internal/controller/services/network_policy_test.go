@@ -392,18 +392,34 @@ var _ = Describe("NetworkPolicy", func() {
 	})
 
 	Describe("buildDataRegistryMonitoringIngressRules", func() {
-		It("should allow the OpenShift monitoring group and the RHOAI monitoring namespace", func() {
+		It("should allow the OpenShift monitoring group and the platform collector pods", func() {
 			ports := []*npac.NetworkPolicyPortApplyConfiguration{npPort(MetricsPort)}
 			rules := buildDataRegistryMonitoringIngressRules(ports)
 			Expect(rules).To(HaveLen(1))
-			Expect(rules[0].From).To(HaveLen(2))
+			Expect(rules[0].From).To(HaveLen(3))
 			Expect(rules[0].From[0].NamespaceSelector.MatchLabels).To(HaveKeyWithValue(
 				monitoringNamespaceLabel, monitoringNamespaceValue,
 			))
-			Expect(rules[0].From[1].NamespaceSelector.MatchLabels).To(HaveKeyWithValue(
-				"kubernetes.io/metadata.name", rhoaiMonitoringNamespace,
-			))
+			Expect(rules[0].From[0].PodSelector).To(BeNil())
 			Expect(rules[0].Ports).To(HaveLen(1))
+
+			collector := otelCollectorPodLabels()
+			Expect(collector).To(HaveLen(3))
+			Expect(rules[0].From[1].NamespaceSelector.MatchLabels).To(Equal(map[string]string{
+				dashboardNamespaceLabel: dashboardNamespaceValue,
+			}))
+			Expect(rules[0].From[1].PodSelector.MatchLabels).To(Equal(collector))
+			Expect(rules[0].From[2].NamespaceSelector.MatchLabels).To(Equal(map[string]string{
+				customAppNamespaceLabel: customAppNamespaceValue,
+			}))
+			Expect(rules[0].From[2].PodSelector.MatchLabels).To(Equal(collector))
+		})
+
+		It("should not select a monitoring namespace by name", func() {
+			ports := []*npac.NetworkPolicyPortApplyConfiguration{npPort(MetricsPort)}
+			for _, peer := range buildDataRegistryMonitoringIngressRules(ports)[0].From {
+				Expect(peer.NamespaceSelector.MatchLabels).NotTo(HaveKey(operatorNamespaceLabel))
+			}
 		})
 	})
 
@@ -762,6 +778,12 @@ var _ = Describe("NetworkPolicy", func() {
 			}))
 			monNP := getNetworkPolicy(ctx, GetFeastName(featureStore)+npSuffixMonitoring, featureStore.Namespace)
 			Expect(monNP).NotTo(BeNil())
+			Expect(monNP.Spec.Ingress).To(HaveLen(1))
+			Expect(monNP.Spec.Ingress[0].From).To(HaveLen(3))
+			Expect(monNP.Spec.Ingress[0].From[1].NamespaceSelector.MatchLabels).To(HaveKeyWithValue(
+				dashboardNamespaceLabel, dashboardNamespaceValue,
+			))
+			Expect(monNP.Spec.Ingress[0].From[1].PodSelector.MatchLabels).To(Equal(otelCollectorPodLabels()))
 			egressNP := getNetworkPolicy(ctx, GetFeastName(featureStore)+npSuffixEgress, featureStore.Namespace)
 			Expect(egressNP).NotTo(BeNil())
 			dataRegNP := getNetworkPolicy(ctx, GetFeastName(featureStore)+npSuffixDataReg, featureStore.Namespace)
