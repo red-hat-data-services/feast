@@ -392,7 +392,7 @@ var _ = Describe("NetworkPolicy", func() {
 	})
 
 	Describe("buildDataRegistryMonitoringIngressRules", func() {
-		It("should allow the OpenShift monitoring group and the platform collector pods", func() {
+		It("should allow the OpenShift monitoring group and the OpenTelemetry collector pods", func() {
 			ports := []*npac.NetworkPolicyPortApplyConfiguration{npPort(MetricsPort)}
 			rules := buildDataRegistryMonitoringIngressRules(ports)
 			Expect(rules).To(HaveLen(1))

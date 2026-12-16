@@ -36,7 +36,7 @@ var serviceMonitorGVK = schema.GroupVersionKind{
 }
 
 // rhoaiMonitoringScrapeLabel opts the Data Registry ServiceMonitor into the
-// RHOAI monitoring stack's scrape discovery.
+// Target Allocator's scrape discovery in the odh-observability monitoring stack.
 const rhoaiMonitoringScrapeLabel = "monitoring.opendatahub.io/scrape"
 
 // createOrDeleteServiceMonitor reconciles the ServiceMonitor for the
