@@ -7,9 +7,14 @@ stringData:
   AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
   AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
   AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION}
-  dynamodb: |
-    type: dynamodb
-    region: ${AWS_DEFAULT_REGION}
+  # Disconnected: bastion MinIO endpoint (from S3.AWS_DEFAULT_ENDPOINT / MINIO_API_URL).
+  # Omit on connected AWS so boto uses the public S3 endpoint.
+  FEAST_S3_ENDPOINT_URL: ${FEAST_S3_ENDPOINT_URL}
+  # Disconnected: trust bastion MinIO TLS (odh-trusted-ca-bundle already mounted).
+  AWS_CA_BUNDLE: ${AWS_CA_BUNDLE}
+  # Redis online store (in-cluster; works on connected and disconnected).
+  redis: |
+    connection_string: redis.test-ns-feast-upgrade.svc.cluster.local:6379
 ---
 apiVersion: feast.dev/v1
 kind: FeatureStore
@@ -21,10 +26,11 @@ metadata:
 spec:
   feastProject: driver_ranking
   services:
+    # Redis online store: works on connected and disconnected (DynamoDB needs public AWS).
     onlineStore:
       persistence:
         store:
-          type: dynamodb
+          type: redis
           secretRef:
             name: s3-credentials-secret
       server:
