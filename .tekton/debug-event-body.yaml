@@ -1,0 +1,116 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  annotations:
+    build.appstudio.redhat.com/commit_sha: '{{revision}}'
+    build.appstudio.redhat.com/target_branch: '{{target_branch}}'
+    pipelinesascode.tekton.dev/max-keep-runs: "1"
+    pipelinesascode.tekton.dev/on-comment: "^/debug-event$"
+  labels:
+    appstudio.openshift.io/application: gated-artifacts-promoter
+    appstudio.openshift.io/component: early-gate-build
+    pipelines.appstudio.openshift.io/type: build
+  name: debug-event-body
+  namespace: rhoai-tenant
+spec:
+  timeouts:
+    pipeline: 5m
+  params:
+  - name: event-body
+    value: '{{ body }}'
+  - name: pac-event
+    value: '{{ event }}'
+  - name: pac-event-type
+    value: '{{ event_type }}'
+  - name: pac-konflux-cluster
+    value: '{{ konflux_cluster }}'
+  - name: pac-revision
+    value: '{{ revision }}'
+  - name: pac-target-branch
+    value: '{{ target_branch }}'
+  - name: pac-source-branch
+    value: '{{ source_branch }}'
+  - name: pac-source-url
+    value: '{{ source_url }}'
+  - name: pac-pull-request-number
+    value: '{{ pull_request_number }}'
+  pipelineSpec:
+    params:
+    - name: event-body
+      type: string
+    - name: pac-event
+      type: string
+    - name: pac-event-type
+      type: string
+    - name: pac-konflux-cluster
+      type: string
+    - name: pac-revision
+      type: string
+    - name: pac-target-branch
+      type: string
+    - name: pac-source-branch
+      type: string
+    - name: pac-source-url
+      type: string
+    - name: pac-pull-request-number
+      type: string
+    tasks:
+    - name: dump-event
+      taskSpec:
+        params:
+        - name: body
+          type: string
+        - name: event
+          type: string
+        - name: event-type
+          type: string
+        - name: konflux-cluster
+          type: string
+        - name: revision
+          type: string
+        - name: target-branch
+          type: string
+        - name: source-branch
+          type: string
+        - name: source-url
+          type: string
+        - name: pr-number
+          type: string
+        steps:
+        - name: log-pac-variables
+          image: registry.access.redhat.com/ubi9/ubi-micro
+          script: |
+            echo "========== PaC Variables =========="
+            echo "event:              $(params.event)"
+            echo "event_type:         $(params.event-type)"
+            echo "konflux_cluster:    $(params.konflux-cluster)"
+            echo "revision:           $(params.revision)"
+            echo "target_branch:      $(params.target-branch)"
+            echo "source_branch:      $(params.source-branch)"
+            echo "source_url:         $(params.source-url)"
+            echo "pull_request_number: $(params.pr-number)"
+            echo ""
+            echo "========== Full Webhook Body =========="
+            echo '$(params.body)'
+        params:
+        - name: body
+          value: "$(params.event-body)"
+        - name: event
+          value: "$(params.pac-event)"
+        - name: event-type
+          value: "$(params.pac-event-type)"
+        - name: konflux-cluster
+          value: "$(params.pac-konflux-cluster)"
+        - name: revision
+          value: "$(params.pac-revision)"
+        - name: target-branch
+          value: "$(params.pac-target-branch)"
+        - name: source-branch
+          value: "$(params.pac-source-branch)"
+        - name: source-url
+          value: "$(params.pac-source-url)"
+        - name: pr-number
+          value: "$(params.pac-pull-request-number)"
+  taskRunTemplate:
+    serviceAccountName: build-pipeline-early-gate-build
+status: {}
