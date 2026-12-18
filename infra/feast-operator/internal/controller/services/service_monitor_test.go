@@ -141,6 +141,37 @@ var _ = Describe("ServiceMonitor", func() {
 		})
 	})
 
+	Describe("buildDataRegistryServiceMonitorApplyConfig", func() {
+		It("should select the Data Registry Service and opt it into RHOAI scraping", func() {
+			sm := feast.buildDataRegistryServiceMonitorApplyConfig()
+
+			Expect(*sm.APIVersion).To(Equal("monitoring.coreos.com/v1"))
+			Expect(*sm.Kind).To(Equal("ServiceMonitor"))
+			Expect(*sm.Name).To(Equal(feast.GetFeastServiceName(DataRegistryFeastType)))
+			Expect(*sm.Namespace).To(Equal(featureStore.Namespace))
+			Expect(sm.Labels).To(HaveKeyWithValue(
+				NameLabelKey, featureStore.Name,
+			))
+			Expect(sm.Labels).To(HaveKeyWithValue(
+				ServiceTypeLabelKey, string(DataRegistryFeastType),
+			))
+			Expect(sm.Labels).To(HaveKeyWithValue(rhoaiMonitoringScrapeLabel, "true"))
+
+			Expect(sm.Spec).NotTo(BeNil())
+			Expect(sm.Spec.Endpoints).To(HaveLen(1))
+			Expect(*sm.Spec.Endpoints[0].Port).To(Equal(metricsPortName))
+			Expect(*sm.Spec.Endpoints[0].Path).To(Equal("/metrics"))
+
+			Expect(sm.Spec.Selector).NotTo(BeNil())
+			Expect(sm.Spec.Selector.MatchLabels).To(HaveKeyWithValue(
+				NameLabelKey, featureStore.Name,
+			))
+			Expect(sm.Spec.Selector.MatchLabels).To(HaveKeyWithValue(
+				ServiceTypeLabelKey, string(DataRegistryFeastType),
+			))
+		})
+	})
+
 	Describe("createOrDeleteServiceMonitor", func() {
 		It("should be a no-op when ServiceMonitor CRD is not available", func() {
 			testSetHasServiceMonitorCRD(false)

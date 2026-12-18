@@ -31,7 +31,6 @@ look for store-specific YAML options in the Feast SDK docs.
 | 6 | [Batch Jobs](06-batch-and-jobs.md) | `batchEngine` ConfigMap contract, `cronJob` for scheduled materialization (`Forbid`, suspend) |
 | 7 | [OpenLineage & Materialization](07-openlineage-and-materialization.md) | Lineage transports, batch size, **concurrent materialization** (registry vs online keys) |
 | 8 | [MLflow Integration](08-mlflow-integration.md) | Auto-discovery, experiment tracking, auth, Feast UI lineage |
-| 9 | [Data Registry](09-data-registry.md) | Annotation-gated cross-namespace data asset discovery server, RBAC, TLS, observability |
 
 ---
 
@@ -48,7 +47,6 @@ look for store-specific YAML options in the Feast SDK docs.
 - **"What if two materialize jobs overlap?"** → [Guide 7 — Concurrent materialization](07-openlineage-and-materialization.md#concurrent-materialization)
 - **"How do I send lineage events to Marquez?"** → [Guide 7](07-openlineage-and-materialization.md)
 - **"How do I connect Feast to MLflow for experiment tracking?"** → [Guide 8](08-mlflow-integration.md)
-- **"How do I enable the cross-namespace Data Registry?"** → [Guide 9](09-data-registry.md)
 - **"What are all valid fields on `ServingConfig`?"** → [API ref](https://github.com/feast-dev/feast/blob/stable/infra/feast-operator/docs/api/markdown/ref.md#servingconfig)
 
 ---
