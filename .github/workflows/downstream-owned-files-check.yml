@@ -1,0 +1,96 @@
+name: Downstream owned files check
+
+# PRs here can only touch RHDS-owned files, shared ones go to ODH first so the sync doesn't conflict.
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: downstream-owned-files-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  owned-files:
+    name: Downstream owned files
+    if: ${{ github.repository == 'red-hat-data-services/feast' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout owned files list
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/downstream-owned-files.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check changed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          OVERRIDE: ${{ contains(github.event.pull_request.labels.*.name, 'downstream-only-ok') }}
+          OWNED_LIST: .github/downstream-owned-files.txt
+        run: |
+          set -euo pipefail
+
+          if [[ "$HEAD_REF" == sync/* ]]; then
+            echo "Sync PR (head branch ${HEAD_REF}), skipping the ownership check."
+            exit 0
+          fi
+
+          mapfile -t owned < <(sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$OWNED_LIST" | grep -v '^$')
+
+          mapfile -t changed < <(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)' | sort -u)
+
+          shared=()
+          for file in "${changed[@]}"; do
+            is_owned=false
+            for pattern in "${owned[@]}"; do
+              # shellcheck disable=SC2053
+              if [[ "$file" == $pattern ]]; then
+                is_owned=true
+                break
+              fi
+            done
+            [[ "$is_owned" == true ]] || shared+=("$file")
+          done
+
+          echo "Changed files: ${#changed[@]}, shared with ODH: ${#shared[@]}"
+          if [[ ${#shared[@]} -eq 0 ]]; then
+            echo "All changed files are owned by RHDS."
+            exit 0
+          fi
+
+          {
+            echo "### Shared files changed in RHDS"
+            echo
+            echo "These files are shared with opendatahub-io/feast. Change them there first;"
+            echo "they reach this repo through the ODH -> RHDS sync (RHAI-150239)."
+            echo
+            # shellcheck disable=SC2016
+            printf -- '- `%s`\n' "${shared[@]}"
+            echo
+            echo "If a file is owned by RHDS, add it to \`${OWNED_LIST}\` in this PR."
+            echo "For an urgent fix that cannot wait for the sync, add the \`downstream-only-ok\` label"
+            echo "and open the same change against opendatahub-io/feast."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$OVERRIDE" == true ]]; then
+            for file in "${shared[@]}"; do
+              echo "::warning file=${file}::Shared with opendatahub-io/feast. Allowed by downstream-only-ok; open the same change in ODH."
+            done
+            exit 0
+          fi
+
+          for file in "${shared[@]}"; do
+            echo "::error file=${file}::Shared with opendatahub-io/feast. Change it in ODH first, or add it to ${OWNED_LIST} if RHDS owns it."
+          done
+          exit 1
