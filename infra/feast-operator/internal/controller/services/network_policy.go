@@ -85,6 +85,19 @@ const (
 	openShiftIngressNamespaceValue = "ingress"
 	monitoringNamespaceLabel       = "network.openshift.io/policy-group"
 	monitoringNamespaceValue       = "monitoring"
+	// The odh-observability operator (ODH-ADR-Operator-0010) deploys an OpenTelemetry
+	// collector that scrapes Data Registry metrics. These are the labels that the
+	// OpenTelemetry operator puts on the collector pods, and that odh-observability's
+	// own collector NetworkPolicy selects. The monitoring namespace is configurable
+	// (DSCInitialization spec.monitoring.namespace), so the collector is selected by
+	// these pod labels in namespaces that opendatahub-operator labels, not by
+	// namespace name.
+	otelCollectorComponentLabel = "app.kubernetes.io/component"
+	otelCollectorComponentValue = "opentelemetry-collector"
+	otelCollectorManagedByLabel = "app.kubernetes.io/managed-by"
+	otelCollectorManagedByValue = "opentelemetry-operator"
+	otelCollectorPartOfLabel    = "app.kubernetes.io/part-of"
+	otelCollectorPartOfValue    = "opentelemetry"
 )
 
 // reconcileNetworkPolicies creates or updates all operand NetworkPolicies for
@@ -295,7 +308,7 @@ func (feast *FeastServices) reconcileDataRegistryNetworkPolicies() error {
 	if err := feast.applyNetworkPolicy(
 		GetFeastName(cr)+npSuffixMonitoring,
 		selectorLabels,
-		buildMonitoringIngressRules(monPorts),
+		buildDataRegistryMonitoringIngressRules(monPorts),
 	); err != nil {
 		return err
 	}
@@ -544,6 +557,28 @@ func crossNamespacePodPeer(nsLabel, nsValue, podLabel, podValue string) *npac.Ne
 			}))
 }
 
+// crossNamespacePodsPeer selects pods that carry all of podLabels in namespaces
+// that carry nsLabel=nsValue.
+func crossNamespacePodsPeer(nsLabel, nsValue string, podLabels map[string]string) *npac.NetworkPolicyPeerApplyConfiguration {
+	return npac.NetworkPolicyPeer().
+		WithNamespaceSelector(metaac.LabelSelector().
+			WithMatchLabels(map[string]string{
+				nsLabel: nsValue,
+			})).
+		WithPodSelector(metaac.LabelSelector().
+			WithMatchLabels(podLabels))
+}
+
+// otelCollectorPodLabels returns the labels that the OpenTelemetry operator puts on the
+// collector pods that odh-observability deploys.
+func otelCollectorPodLabels() map[string]string {
+	return map[string]string{
+		otelCollectorComponentLabel: otelCollectorComponentValue,
+		otelCollectorManagedByLabel: otelCollectorManagedByValue,
+		otelCollectorPartOfLabel:    otelCollectorPartOfValue,
+	}
+}
+
 func buildIngressControllerRules(ports []*npac.NetworkPolicyPortApplyConfiguration) []*npac.NetworkPolicyIngressRuleApplyConfiguration {
 	return []*npac.NetworkPolicyIngressRuleApplyConfiguration{
 		npac.NetworkPolicyIngressRule().
@@ -609,6 +644,31 @@ func buildMonitoringIngressRules(ports []*npac.NetworkPolicyPortApplyConfigurati
 					WithMatchLabels(map[string]string{
 						monitoringNamespaceLabel: monitoringNamespaceValue,
 					}))).
+			WithPorts(ports...),
+	}
+}
+
+// buildDataRegistryMonitoringIngressRules allows the OpenShift monitoring policy
+// group and the OpenTelemetry collector pods that odh-observability deploys
+// (ODH-ADR-Operator-0010).
+//
+// The collector is selected by pod labels inside namespaces that opendatahub-operator
+// labels, not by the monitoring namespace's name, which is configurable on the
+// DSCInitialization. opendatahub-operator labels its monitoring namespace
+// generated-namespace. A pre-created applications namespace carries
+// application-namespace instead, as for the dashboard peer above, so both are accepted.
+func buildDataRegistryMonitoringIngressRules(ports []*npac.NetworkPolicyPortApplyConfiguration) []*npac.NetworkPolicyIngressRuleApplyConfiguration {
+	return []*npac.NetworkPolicyIngressRuleApplyConfiguration{
+		npac.NetworkPolicyIngressRule().
+			WithFrom(
+				npac.NetworkPolicyPeer().
+					WithNamespaceSelector(metaac.LabelSelector().
+						WithMatchLabels(map[string]string{
+							monitoringNamespaceLabel: monitoringNamespaceValue,
+						})),
+				crossNamespacePodsPeer(dashboardNamespaceLabel, dashboardNamespaceValue, otelCollectorPodLabels()),
+				crossNamespacePodsPeer(customAppNamespaceLabel, customAppNamespaceValue, otelCollectorPodLabels()),
+			).
 			WithPorts(ports...),
 	}
 }
