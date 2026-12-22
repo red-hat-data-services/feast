@@ -1,7 +1,7 @@
-# AIPCC CPU base image with RHAI wheel index pre-configured
+# AIPCC CPU Torch 2.15 base image with the matching RHAI wheel index
 # See: https://gitlab.com/redhat/rhel-ai/aipcc/internal-docs/-/blob/main/guides/base-images-adoption.md
-# Pin tag+digest so builds are reproducible; MintMaker/Renovate bumps the digest.
-ARG BASE_IMAGE="quay.io/aipcc/base-images/cpu-el9.8:3.6.0@sha256:1326b5cb7e1ef2e048c1f95d43edc38caa1424dc85203b1650ac048584102b37"
+# Pin the content-channel tag and digest for reproducible builds.
+ARG BASE_IMAGE="quay.io/aipcc/base-images/cpu-torch2.15-el9.8:cpu-torch2.15-1796975703@sha256:eb835a7374bdc07f1434db6d2e50722772e0f4c326c93939d566f30e6499c28e"
 
 # Stage 1: Build feast from source
 FROM ${BASE_IMAGE} AS builder
@@ -26,6 +26,9 @@ RUN SETUPTOOLS_SCM_PRETEND_VERSION=$(awk -F'==' 'NR==2{gsub(/[[:space:]]/,"",$2)
 
 # Stage 2: Runtime image
 FROM ${BASE_IMAGE}
+
+# The channel's standalone worker predates Uvicorn's current loop API.
+ENV FEAST_GUNICORN_WORKER_CLASS=uvicorn.workers.UvicornWorker
 
 USER 0
 
