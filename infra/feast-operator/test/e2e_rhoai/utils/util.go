@@ -249,6 +249,8 @@ func ApplyFeastInfraManifestsAndVerify(namespace string, testDir string) {
 
 // substituteFeastS3Credentials replaces ${AWS_ACCESS_KEY_ID}, ${AWS_S3_BUCKET}, etc. from process environment variables.
 // Returns an error if any required variable is unset or whitespace-only so the test fails before kubectl apply.
+// Optional: FEAST_S3_ENDPOINT_URL (or AWS_DEFAULT_ENDPOINT) and AWS_CA_BUNDLE for disconnected MinIO.
+// When those are unset, their YAML lines are removed so connected AWS keeps the default S3 endpoint.
 func substituteFeastS3Credentials(content string) (string, error) {
 	required := []struct {
 		env, placeholder string
@@ -258,7 +260,7 @@ func substituteFeastS3Credentials(content string) (string, error) {
 		{"AWS_DEFAULT_REGION", "${AWS_DEFAULT_REGION}"},
 		{"AWS_S3_BUCKET", "${AWS_S3_BUCKET}"},
 	}
-	repl := make(map[string]string, len(required))
+	repl := make(map[string]string, len(required)+2)
 	var missing []string
 	for _, r := range required {
 		v := strings.TrimSpace(os.Getenv(r.env))
@@ -274,17 +276,76 @@ func substituteFeastS3Credentials(content string) (string, error) {
 			strings.Join(missing, ", "),
 		)
 	}
+
+	endpoint := strings.TrimSpace(os.Getenv("FEAST_S3_ENDPOINT_URL"))
+	if endpoint == "" {
+		endpoint = strings.TrimSpace(os.Getenv("AWS_DEFAULT_ENDPOINT"))
+	}
+	caBundle := strings.TrimSpace(os.Getenv("AWS_CA_BUNDLE"))
+
 	out := content
 	for ph, v := range repl {
 		out = strings.ReplaceAll(out, ph, v)
 	}
+	out = replaceOrDropYAMLLine(out, "FEAST_S3_ENDPOINT_URL", "${FEAST_S3_ENDPOINT_URL}", endpoint)
+	out = replaceOrDropYAMLLine(out, "AWS_CA_BUNDLE", "${AWS_CA_BUNDLE}", caBundle)
 	return out, nil
 }
 
-// ApplyFeastS3YamlAndVerify applies the S3-based FeatureStore manifest (no postgres/redis),
-// waits for deployment FeastPrefix+feastCRName, validates CR Ready and feature_store.yaml for S3 driver_ranking.
+// replaceOrDropYAMLLine substitutes placeholder with value, or removes the whole
+// "  KEY: ${PLACEHOLDER}" line when value is empty (optional disconnected knobs).
+func replaceOrDropYAMLLine(content, key, placeholder, value string) string {
+	linePrefix := key + ":"
+	if value != "" {
+		return strings.ReplaceAll(content, placeholder, value)
+	}
+	var b strings.Builder
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, linePrefix) && strings.Contains(line, placeholder) {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(line)
+	}
+	return b.String()
+}
+
+// ApplyRedisManifestAndVerify deploys in-cluster Redis for the online store.
+// Uses e2e_rhoai/resources/redis.yaml (digest-pinned feast-test-images for disconnected).
+// Namespace in the manifest is rewritten to the target namespace before apply.
+func ApplyRedisManifestAndVerify(namespace string, testDir string) {
+	By("Applying e2e_rhoai redis.yaml for online store")
+	data, err := os.ReadFile("test/e2e_rhoai/resources/redis.yaml")
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	rendered := strings.ReplaceAll(string(data), "test-ns-feast-upgrade", namespace)
+	tmp, err := os.CreateTemp("", "feast-redis-*.yaml")
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	tmpPath := tmp.Name()
+	defer func() {
+		if rmErr := os.Remove(tmpPath); rmErr != nil {
+			fmt.Fprintf(os.Stderr, "warning: could not remove temp file %s: %v\n", tmpPath, rmErr)
+		}
+	}()
+	_, err = tmp.WriteString(rendered)
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	ExpectWithOffset(1, tmp.Close()).To(Succeed())
+
+	cmd := exec.Command("kubectl", "apply", "-n", namespace, "-f", tmpPath)
+	_, err = testutils.Run(cmd, testDir)
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	CheckDeployment(namespace, "redis")
+}
+
+// ApplyFeastS3YamlAndVerify deploys Redis, applies the S3-based FeatureStore manifest
+// (S3 registry + Redis online store; no postgres), waits for deployment FeastPrefix+feastCRName,
+// validates CR Ready and feature_store.yaml for S3 driver_ranking.
 // feastCRName must match FeatureStore metadata.name in the manifest (e.g. "test-s3").
 func ApplyFeastS3YamlAndVerify(namespace string, testDir string, feastS3YamlPath string, feastCRName string) {
+	ApplyRedisManifestAndVerify(namespace, testDir)
+
 	By("Applying Feast S3 manifest (secrets + FeatureStore CR)")
 	data, err := os.ReadFile(feastS3YamlPath)
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
@@ -495,7 +556,8 @@ func validateFeatureStoreYamlS3(namespace, deployment string) {
 	content := string(output)
 	Expect(content).To(ContainSubstring("project: driver_ranking"))
 	Expect(content).To(ContainSubstring("s3://"))
-	fmt.Printf("feature_store.yaml in online pod: contains project driver_ranking and s3:// registry path\n")
+	Expect(content).To(ContainSubstring("online_store:\n    type: redis"))
+	fmt.Printf("feature_store.yaml in online pod: driver_ranking, s3:// registry, redis online store\n")
 }
 
 // apply and verifies the Feast deployment becomes available, the CR status is "Ready

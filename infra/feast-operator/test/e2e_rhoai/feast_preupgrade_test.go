@@ -46,7 +46,7 @@ var _ = Describe("Feast PreUpgrade scenario Testing", Ordered, func() {
 	})
 
 	runPreUpgradeTest := func() {
-		By("Applying Feast S3 manifest (no postgres/redis) and verifying setup")
+		By("Applying Feast S3 manifest (Redis online store + S3 registry) and verifying setup")
 		ApplyFeastS3YamlAndVerify(namespace, testDir, "test/e2e_rhoai/resources/feast_s3.yaml", "test-s3")
 	}
 

@@ -229,3 +229,19 @@ def test_start_server_non_wildcard_host_uses_uvicorn_run(
     mocks["run"].assert_called_once_with(server.app, host="example.com", port=6572)
     mocks["server_cls"].assert_not_called()
     mocks["make_dual_stack_socket"].assert_not_called()
+
+
+def test_data_registry_observability_starts_filtered_metrics_server(
+    mock_store_and_registry, mocker, monkeypatch
+):
+    start = mocker.patch(
+        "feast.api.registry.rest.request_metrics.start_data_registry_metrics_server"
+    )
+    feast_start = mocker.patch("feast.metrics.start_metrics_server")
+    store, _ = mock_store_and_registry
+    server = RestRegistryServer(store)
+    monkeypatch.setenv("DATA_REGISTRY_ENABLED", "true")
+    server._add_data_registry_observability()
+
+    start.assert_called_once_with(port=8000)
+    feast_start.assert_not_called()
