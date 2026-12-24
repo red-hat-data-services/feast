@@ -1,0 +1,19 @@
+# Files RHDS owns. Anything else is shared, so change it in ODH first and let the sync bring it over.
+.tekton/*
+.github/renovate.json
+.github/downstream-owned-files.txt
+.github/workflows/downstream-owned-files-check.yml
+.github/workflows/fs-revision-drift-check.yml
+.github/workflows/scripts/fs-revision-drift-check.sh
+.github/workflows/rhai-feature-server-cutover.yml
+.github/workflows/rhai-feature-server-cutover-nightly.yml
+.github/workflows/trigger-konflux-nightly.yaml
+.github/workflows/localcloud.yml
+scripts/check_rhai_cutover.py
+scripts/check_rhai_cutover_test.py
+scripts/prepare_rhai_cutover.py
+Dockerfiles/*.konflux
+infra/feast-operator/config/overlays/rhoai/tls_clusterrole*.yaml
+infra/feast-operator/docs/source-revision-contract.md
+sdk/python/feast/infra/feature_servers/multicloud/requirements-rhai.txt
+sdk/python/feast/infra/feature_servers/multicloud/requirements.in
