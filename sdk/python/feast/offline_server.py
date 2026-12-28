@@ -488,6 +488,12 @@ class OfflineServer(fl.FlightServerBase):
         if key:
             assert key in self.flights, f"missing key={key}"
         assert "feature_view_names" in command, "feature_view_names is mandatory"
+        # CVE-2026-147387: feature_view_names must be a non-empty list. An empty
+        # list skips every assert_permissions(READ_OFFLINE) check below while
+        # feature_refs still controls the returned data (authorization bypass).
+        assert isinstance(command["feature_view_names"], list) and len(
+            command["feature_view_names"]
+        ) > 0, "feature_view_names must be a non-empty list"
         assert "name_aliases" in command, "name_aliases is mandatory"
         assert "feature_refs" in command, "feature_refs is mandatory"
         assert "project" in command, "project is mandatory"
