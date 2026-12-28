@@ -26,7 +26,12 @@
 # [minimal] extras: aws, gcp, snowflake, redis, go, mysql, postgres-c,
 # opentelemetry, grpcio, k8s, duckdb, mcp, milvus
 feast[minimal] == 0.67.0
-grpcio >= 1.84.1
+# CVE-2026-155725: starlette multipart charset DoS fixed in 1.11.0
+starlette >= 1.11.0
+# CVE-2026-149818: grpcio AsyncIO server UAF/RCE fixed in 1.85.5/1.86.1
+grpcio >= 1.85.5
+# CVE-2026-134821: gunicorn ASGI parser memory exhaustion fixed in 27.0.0
+gunicorn >= 27.0.1
 
 # uvicorn-worker 0.3.0 is the only worker wheel on the 3.6 index, and it
 # still calls Config.setup_event_loop. uvicorn 0.36 removed that method.

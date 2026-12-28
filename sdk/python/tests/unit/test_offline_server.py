@@ -90,7 +90,7 @@ def test_offline_server_get_historical_features_passes_sql_to_store():
     command = {
         "api": "get_historical_features",
         "command_id": "abc",
-        "feature_view_names": [],
+        "feature_view_names": ["driver_hourly_stats"],
         "name_aliases": [],
         "feature_refs": ["driver_hourly_stats:conv_rate"],
         "project": "test",
@@ -103,6 +103,32 @@ def test_offline_server_get_historical_features_passes_sql_to_store():
     assertpy.assert_that(result).is_equal_to(mock_job)
     _, kwargs = mock_offline_store.get_historical_features.call_args
     assertpy.assert_that(kwargs["entity_df"]).is_equal_to(sql)
+
+
+def test_offline_server_get_historical_features_rejects_empty_feature_view_names():
+    """CVE-2026-147387: empty feature_view_names must not bypass permission checks."""
+    command = {
+        "api": "get_historical_features",
+        "command_id": "abc",
+        "feature_view_names": [],
+        "name_aliases": [],
+        "feature_refs": ["driver_hourly_stats:conv_rate"],
+        "project": "test",
+        "full_feature_names": False,
+        "entity_df_sql": "SELECT driver_id, event_timestamp FROM driver_stats",
+    }
+
+    server = MagicMock(spec=OfflineServer)
+    server.flights = {}
+    server._validate_get_historical_features_parameters = (
+        OfflineServer._validate_get_historical_features_parameters.__get__(server)
+    )
+    server.get_historical_features = OfflineServer.get_historical_features.__get__(
+        server
+    )
+
+    with pytest.raises(AssertionError, match="non-empty"):
+        server.get_historical_features(command, key=None)
 
 
 def test_is_fips_enabled_returns_true():
@@ -330,7 +356,7 @@ def test_do_exchange_get_historical_features():
     command = {
         "api": "get_historical_features",
         "command_id": "test-123",
-        "feature_view_names": [],
+        "feature_view_names": ["driver_hourly_stats"],
         "name_aliases": [],
         "feature_refs": ["driver_hourly_stats:conv_rate"],
         "project": "test",
@@ -422,7 +448,7 @@ def test_call_exchange_sends_entity_df_and_reads_result():
             "feature_refs": ["f1"],
             "project": "test",
             "full_feature_names": False,
-            "feature_view_names": [],
+            "feature_view_names": ["driver_hourly_stats"],
             "name_aliases": [],
         },
         client=mock_client,
